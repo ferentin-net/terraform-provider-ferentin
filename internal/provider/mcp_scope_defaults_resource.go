@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/hashicorp/terraform-plugin-framework-jsontypes/jsontypes"
+	"github.com/hashicorp/terraform-plugin-framework-validators/boolvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
@@ -74,6 +75,16 @@ type MCPScopeDefaultsResourceModel struct {
 
 	AgentEvidenceFloor types.String `tfsdk:"agent_evidence_floor"`
 
+	LocalMcpViaShim                     types.String `tfsdk:"local_mcp_via_shim"`
+	LocalMcpViaShimMode                 types.String `tfsdk:"local_mcp_via_shim_mode"`
+	LocalMcpViaShimAcknowledgeReadiness types.Bool   `tfsdk:"local_mcp_via_shim_acknowledge_readiness"`
+	LocalMcpViaShimEffectiveMode        types.String `tfsdk:"local_mcp_via_shim_effective_mode"`
+	LocalMcpViaShimOffReason            types.String `tfsdk:"local_mcp_via_shim_off_reason"`
+	RemoteMcpViaShim                    types.String `tfsdk:"remote_mcp_via_shim"`
+	RemoteMcpViaShimMode                types.String `tfsdk:"remote_mcp_via_shim_mode"`
+	RemoteMcpViaShimEffectiveMode       types.String `tfsdk:"remote_mcp_via_shim_effective_mode"`
+	RemoteMcpViaShimOffReason           types.String `tfsdk:"remote_mcp_via_shim_off_reason"`
+
 	Source                          types.String `tfsdk:"source"`
 	ToolVettingModeSource           types.String `tfsdk:"tool_vetting_mode_source"`
 	ToolVettingRiskPolicySource     types.String `tfsdk:"tool_vetting_risk_policy_source"`
@@ -119,6 +130,10 @@ func (r *MCPScopeDefaultsResource) ModifyPlan(ctx context.Context, req resource.
 		"tool_vetting_risk_policy_source":     types.StringUnknown(),
 		"tool_vetting_approval_config_source": types.StringUnknown(),
 		"agent_evidence_floor_source":         types.StringUnknown(),
+		"local_mcp_via_shim_effective_mode":   types.StringUnknown(),
+		"local_mcp_via_shim_off_reason":       types.StringUnknown(),
+		"remote_mcp_via_shim_effective_mode":  types.StringUnknown(),
+		"remote_mcp_via_shim_off_reason":      types.StringUnknown(),
 	})
 }
 
@@ -182,6 +197,74 @@ func derivedMode(value string) string {
 	return scopeModeEnforce
 }
 
+const (
+	shimOff = "off"
+	shimOn  = "on"
+)
+
+// shimModePlan is the plan for a shim posture's mode the config does not set,
+// mirroring McpScopeDefaultsService, which this resource leaves to decide it
+// (the mode is sent only when configured):
+//
+//   - value not configured: the pair is not managed, so the state value is kept.
+//   - value off: report_only. Turning a posture off resets its mode, so a later
+//     on starts at report_only rather than at a dormant enforce.
+//   - value on: the stored mode. For the local posture a scope that was off
+//     starts at report_only instead (turnOnReportOnly): it reaches enforce only
+//     through a report_only run.
+//   - no state to read (create, which may adopt a row): unknown.
+type shimModePlan struct {
+	valueAttr        string
+	turnOnReportOnly bool
+}
+
+func (m shimModePlan) Description(context.Context) string {
+	return "report_only when the value is off; otherwise the scope's stored mode, when the mode is not set"
+}
+
+func (m shimModePlan) MarkdownDescription(ctx context.Context) string { return m.Description(ctx) }
+
+func (m shimModePlan) PlanModifyString(ctx context.Context, req planmodifier.StringRequest, resp *planmodifier.StringResponse) {
+	if req.Plan.Raw.IsNull() || !req.ConfigValue.IsNull() {
+		return
+	}
+	var value types.String
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root(m.valueAttr), &value)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	haveState := !req.State.Raw.IsNull()
+	stateValue := types.StringNull()
+	if haveState {
+		resp.Diagnostics.Append(req.State.GetAttribute(ctx, path.Root(m.valueAttr), &stateValue)...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+	}
+	resp.PlanValue = shimModeFor(value, stateValue, req.StateValue, haveState, m.turnOnReportOnly)
+}
+
+// shimModeFor is shimModePlan's decision, apart from the framework plumbing.
+func shimModeFor(value, stateValue, stateMode types.String, haveState, turnOnReportOnly bool) types.String {
+	switch {
+	case value.IsUnknown():
+		return types.StringUnknown()
+	case value.IsNull():
+		if haveState && !stateMode.IsNull() {
+			return stateMode
+		}
+		return types.StringUnknown()
+	case value.ValueString() == shimOff:
+		return types.StringValue(scopeDefaultReportOnly)
+	case !haveState || stateMode.IsNull() || stateMode.IsUnknown():
+		return types.StringUnknown()
+	case turnOnReportOnly && stateValue.ValueString() != shimOn:
+		return types.StringValue(scopeDefaultReportOnly)
+	default:
+		return stateMode
+	}
+}
+
 func (r *MCPScopeDefaultsResource) Schema(_ context.Context, _ resource.SchemaRequest, resp *resource.SchemaResponse) {
 	keep := []planmodifier.String{stringplanmodifier.UseStateForUnknown()}
 	modeValidators := func(valueAttr string) []validator.String {
@@ -197,6 +280,12 @@ func (r *MCPScopeDefaultsResource) Schema(_ context.Context, _ resource.SchemaRe
 			"alone enforces it. `enforce` is refused with `report_only` (it refuses nothing). Only set "+
 			"together with `%s`.", valueAttr, valueAttr, valueAttr)
 	}
+	shimModeValidators := func(valueAttr string) []validator.String {
+		return []validator.String{
+			stringvalidator.OneOf(scopeDefaultReportOnly, scopeModeEnforce),
+			stringvalidator.AlsoRequires(path.MatchRoot(valueAttr)),
+		}
+	}
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "MCP scope defaults: what a local MCP server or tool on a managed device " +
 			"meets when **no MCP policy applies to it**, for the tenant default or for one device group. " +
@@ -209,7 +298,9 @@ func (r *MCPScopeDefaultsResource) Schema(_ context.Context, _ resource.SchemaRe
 			"* **tool vetting** — an unvetted tool on an approved local server: its mode, the action " +
 			"per risk rating, and the approval routing an `ask_*` tier needs\n\n" +
 			"It also holds the **agent evidence floor**: how strongly a device must have verified the AI " +
-			"agent before a local MCP policy that grants on that agent applies.\n\n" +
+			"agent before a local MCP policy that grants on that agent applies, and the two **MCP shim " +
+			"postures**: whether devices route machine-local HTTP MCP servers (`local_mcp_via_shim`) and " +
+			"the tenant's gateway servers (`remote_mcp_via_shim`) through the `ferentin-mcp` shim.\n\n" +
 			"Omit `device_group_id` for the **tenant default**, which every device without a group " +
 			"default of its own runs. Set it for one device group.\n\n" +
 			"Each default is sent only when it is in the config: one left out keeps what the tenant " +
@@ -360,9 +451,10 @@ func (r *MCPScopeDefaultsResource) Schema(_ context.Context, _ resource.SchemaRe
 			},
 
 			"agent_evidence_floor": schema.StringAttribute{
-				MarkdownDescription: "The weakest device-verified agent evidence at which a grant on a " +
-					"local MCP server that names an AI agent (`ferentin_mcp_policy` with `effect` `allow` or " +
-					"`step_up` and `subject.agents` or `subject.agent_evidence`) is credited:\n\n" +
+				MarkdownDescription: "The weakest device-verified agent evidence at which a grant that names " +
+					"an AI agent (`ferentin_mcp_policy` with `effect` `allow` or `step_up` and `subject.agents` " +
+					"or `subject.agent_evidence`) is credited, on a local MCP server and, through a " +
+					"device-bound shim token (`remote_mcp_via_shim`), on a remote one:\n\n" +
 					"* `off` — no grant on the agent is credited; the default\n" +
 					"* `lineage_name` — the agent's process name in the MCP shim's lineage\n" +
 					"* `lineage_signature` — its kernel-verified code signature, which is what every agent " +
@@ -373,7 +465,8 @@ func (r *MCPScopeDefaultsResource) Schema(_ context.Context, _ resource.SchemaRe
 					"`lineage_signature`, off writes `off`, and a value set here reads as on when it credits " +
 					"calls today (`lineage_name`, `lineage_signature`). " +
 					"A deny naming an agent applies at any level, whatever this says. The platform decides " +
-					"it where a local server starts and at its tool calls; devices do not receive it. On a " +
+					"it where a local server starts and at its tool calls, and for a remote server when it " +
+					"mints a device-bound shim token; devices do not receive it. On a " +
 					"device group, `inherit` follows the tenant default's, and is what a group that sets " +
 					"none reads as. Omit to keep the current value.",
 				Optional: true, Computed: true,
@@ -382,8 +475,98 @@ func (r *MCPScopeDefaultsResource) Schema(_ context.Context, _ resource.SchemaRe
 					"off", "lineage_name", "lineage_signature", "hook_correlated", scopeVettingInherit)},
 			},
 
+			"local_mcp_via_shim": schema.StringAttribute{
+				MarkdownDescription: "Whether this scope's devices wrap each machine-local HTTP MCP entry (a URL " +
+					"on the same machine, such as `http://127.0.0.1:8866/mcp`) in `ferentin-mcp --url`, so the " +
+					"server behind the port goes through admission (`on`), or leave the URL entries as they " +
+					"are (`off`). Devices receive it while the deployment's MCP shim credential grant is on; " +
+					"with that off, every scope's devices receive `off` and restore their URL entries (see " +
+					"`local_mcp_via_shim_effective_mode`).\n\n" +
+					"~> Turning it on is refused until every active device in the scope runs an agent build " +
+					"that carries it. Omit to keep the current value.",
+				Optional: true, Computed: true,
+				PlanModifiers: keep,
+				Validators:    []validator.String{stringvalidator.OneOf(shimOff, shimOn)},
+			},
+			"local_mcp_via_shim_mode": schema.StringAttribute{
+				MarkdownDescription: "`report_only` (the wrap carries `--report-only`: an unapproved or " +
+					"unidentified server is relayed and recorded as what `enforce` would do; a refusal an " +
+					"administrator authored, such as a block, still applies) or `enforce` (admission decides, " +
+					"so a strict scope refuses a server the shim cannot identify, such as one behind a Docker " +
+					"port).\n\n" +
+					"Unset, it is the scope's stored mode, and `report_only` when `local_mcp_via_shim` is `off` " +
+					"or is being turned on: the platform resets the mode when the posture goes off.\n\n" +
+					"~> `enforce` is reached only through `report_only`: the platform refuses it on a scope " +
+					"that is not already on (`local_mcp_via_shim_report_only_first`), so turn the posture on " +
+					"in one apply and enforce it in a later one. Moving to `enforce` also reads the scope's " +
+					"last 30 days of report-only sessions, and is refused while they show unidentified " +
+					"servers or no sessions at all, unless `local_mcp_via_shim_acknowledge_readiness` is " +
+					"`true`. Only set together with `local_mcp_via_shim`.",
+				Optional: true, Computed: true,
+				PlanModifiers: []planmodifier.String{shimModePlan{valueAttr: "local_mcp_via_shim", turnOnReportOnly: true}},
+				Validators:    shimModeValidators("local_mcp_via_shim"),
+			},
+			"local_mcp_via_shim_acknowledge_readiness": schema.BoolAttribute{
+				MarkdownDescription: "Write only. `true` enforces `local_mcp_via_shim` even though the " +
+					"scope's report-only record shows unidentified sessions " +
+					"(`local_mcp_via_shim_unidentified_sessions`: a scope whose server approval default " +
+					"refuses will refuse those servers) or no sessions at all " +
+					"(`local_mcp_via_shim_no_sessions`). It is the administrator saying they have read the " +
+					"record. Sent with each write of `local_mcp_via_shim`; the platform does not store it.",
+				Optional:   true,
+				Validators: []validator.Bool{boolvalidator.AlsoRequires(path.MatchRoot("local_mcp_via_shim"))},
+			},
+			"local_mcp_via_shim_effective_mode": schema.StringAttribute{
+				MarkdownDescription: "Read-only. The mode devices receive: `report_only` or `enforce`, or " +
+					"null while the posture is off or the deployment's shim credential grant is off.",
+				Computed: true,
+			},
+			"local_mcp_via_shim_off_reason": schema.StringAttribute{
+				MarkdownDescription: "Read-only. Why devices receive `off` while `local_mcp_via_shim` is " +
+					"`on`: `kill_switch` (the deployment's shim credential grant is off). Null otherwise.",
+				Computed: true,
+			},
+			"remote_mcp_via_shim": schema.StringAttribute{
+				MarkdownDescription: "Whether this scope's devices reach the tenant's gateway MCP servers " +
+					"through the `ferentin-mcp` shim (`on`), which binds each call to the device, or through " +
+					"the URL entries the planner writes (`off`). Set it back to `off` to make devices " +
+					"restore their URL entries.\n\n" +
+					"~> Turning it on is refused unless device-bound remote MCP is switched on for the " +
+					"deployment and the tenant has the `mcp_shim_gateway` feature without an expiry, no MCP " +
+					"policy has a `client_id` condition for an agent that runs on devices without an agent " +
+					"condition beside it (`client_id_condition_needs_agent`), and every active device in the " +
+					"scope runs a build that carries it. A scope already on saves freely. Omit to keep the " +
+					"current value.",
+				Optional: true, Computed: true,
+				PlanModifiers: keep,
+				Validators:    []validator.String{stringvalidator.OneOf(shimOff, shimOn)},
+			},
+			"remote_mcp_via_shim_mode": schema.StringAttribute{
+				MarkdownDescription: "`report_only` (devices write the shim wrap and the gateway records calls " +
+					"that are not device-bound) or `enforce` (the gateway refuses them). Unset, it is the " +
+					"scope's stored mode, and `report_only` when `remote_mcp_via_shim` is `off`: the platform " +
+					"resets the mode when the posture goes off. Moving an on scope to `enforce` runs the same " +
+					"checks as turning it on. Only set together with `remote_mcp_via_shim`.",
+				Optional: true, Computed: true,
+				PlanModifiers: []planmodifier.String{shimModePlan{valueAttr: "remote_mcp_via_shim"}},
+				Validators:    shimModeValidators("remote_mcp_via_shim"),
+			},
+			"remote_mcp_via_shim_effective_mode": schema.StringAttribute{
+				MarkdownDescription: "Read-only. The mode the authorization server and the gateway act on: " +
+					"`report_only` or `enforce`, or null while the posture is off, the deployment switch is " +
+					"off, or the tenant feature is off.",
+				Computed: true,
+			},
+			"remote_mcp_via_shim_off_reason": schema.StringAttribute{
+				MarkdownDescription: "Read-only. Why the posture in effect is off while `remote_mcp_via_shim` " +
+					"is `on`: `kill_switch` (the deployment switch) or `tenant_feature` (the tenant's " +
+					"`mcp_shim_gateway` feature). Null otherwise.",
+				Computed: true,
+			},
+
 			"source": schema.StringAttribute{
-				MarkdownDescription: "Read-only. Where `server_approval`, `remote_entry` and `unattributed` " +
+				MarkdownDescription: "Read-only. Where `server_approval`, `remote_entry`, `unattributed` and " +
+					"the two shim postures " +
 					"come from: `device_group` (this group's own posture), `tenant` (the tenant default's, " +
 					"for a group with no posture of its own) or `built_in` (no posture at all).",
 				Computed: true,
@@ -437,6 +620,12 @@ func (r *MCPScopeDefaultsResource) ValidateConfig(ctx context.Context, req resou
 					"(report_only_value_enforced). Set the mode to report_only, or leave it unset, or "+
 					"choose a value that refuses.")
 		}
+	}
+	if stringOrEmpty(cfg.LocalMcpViaShim) == shimOff && stringOrEmpty(cfg.LocalMcpViaShimMode) == scopeModeEnforce {
+		resp.Diagnostics.AddAttributeError(path.Root("local_mcp_via_shim_mode"),
+			"local_mcp_via_shim off cannot be enforced",
+			"Turning local_mcp_via_shim off resets its mode to report_only, so the platform would not store "+
+				"enforce. Set the mode to report_only, or leave it unset.")
 	}
 	if stringOrEmpty(cfg.ToolVettingMode) == scopeVettingInherit && cfg.DeviceGroupID.IsNull() {
 		resp.Diagnostics.AddAttributeError(path.Root("tool_vetting_mode"),
@@ -504,6 +693,8 @@ func (r *MCPScopeDefaultsResource) Read(ctx context.Context, req resource.ReadRe
 	recorded, d := loadApprovalForm(ctx, req.Private)
 	resp.Diagnostics.Append(d...)
 	refreshed := scopeDefaultsToModel(tenantID, state.DeviceGroupID, got)
+	// Write only: the platform does not return it.
+	refreshed.LocalMcpViaShimAcknowledgeReadiness = state.LocalMcpViaShimAcknowledgeReadiness
 	form := reconcileScopeApprovalConfig(&refreshed, state, false, recorded)
 	resp.Diagnostics.Append(storeApprovalForm(ctx, resp.Private, form)...)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &refreshed)...)
@@ -572,14 +763,17 @@ func (r *MCPScopeDefaultsResource) Delete(ctx context.Context, req resource.Dele
 	resp.Diagnostics.AddWarning("MCP scope defaults removed from state, but STILL IN FORCE",
 		fmt.Sprintf("The platform has no way to delete MCP scope defaults, so Terraform has stopped "+
 			"managing those of %s and left them as they are (server_approval = %q (%s), unattributed = "+
-			"%q (%s), tool_vetting_mode = %q, agent_evidence_floor = %q).\n\n"+
+			"%q (%s), tool_vetting_mode = %q, agent_evidence_floor = %q, local_mcp_via_shim = %q (%s), "+
+			"remote_mcp_via_shim = %q (%s)).\n\n"+
 			"Resetting them on destroy would silently stand enforcement down, and removing a resource "+
 			"block or dropping a module reaches this path just as `terraform destroy` does. To stand "+
 			"them down, set server_approval and unattributed to \"report_only\" and apply first, then "+
 			"destroy.", scope,
 			state.ServerApproval.ValueString(), state.ServerApprovalMode.ValueString(),
 			state.Unattributed.ValueString(), state.UnattributedMode.ValueString(),
-			state.ToolVettingMode.ValueString(), state.AgentEvidenceFloor.ValueString()))
+			state.ToolVettingMode.ValueString(), state.AgentEvidenceFloor.ValueString(),
+			state.LocalMcpViaShim.ValueString(), state.LocalMcpViaShimMode.ValueString(),
+			state.RemoteMcpViaShim.ValueString(), state.RemoteMcpViaShimMode.ValueString()))
 }
 
 func (r *MCPScopeDefaultsResource) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
@@ -640,6 +834,7 @@ func (r *MCPScopeDefaultsResource) storeResult(ctx context.Context, tenantID str
 		Set(context.Context, any) diag.Diagnostics
 	}, diags *diag.Diagnostics) {
 	m := scopeDefaultsToModel(tenantID, plan.DeviceGroupID, got)
+	m.LocalMcpViaShimAcknowledgeReadiness = plan.LocalMcpViaShimAcknowledgeReadiness
 	sent := body.ToolVetting != nil && body.ToolVetting.ApprovalConfig != nil
 	if sent && m.ToolVettingApprovalConfig.IsNull() {
 		diags.AddAttributeError(path.Root("tool_vetting_approval_config"),
@@ -704,6 +899,30 @@ func scopeDefaultsToWrite(plan, config MCPScopeDefaultsResourceModel) (adminapi.
 		floor := gen.McpScopeDefaultsWriteAgentEvidenceFloor(plan.AgentEvidenceFloor.ValueString())
 		body.AgentEvidenceFloor = &floor
 	}
+	// A shim posture's mode is sent only when configured: unset, the platform
+	// keeps the stored one or resets it, which shimModePlan planned.
+	if !config.LocalMcpViaShim.IsNull() {
+		v := gen.McpScopeLocalMcpViaShimValue(plan.LocalMcpViaShim.ValueString())
+		local := &gen.McpScopeLocalMcpViaShim{Value: &v}
+		if !config.LocalMcpViaShimMode.IsNull() {
+			md := gen.McpScopeLocalMcpViaShimMode(plan.LocalMcpViaShimMode.ValueString())
+			local.Mode = &md
+		}
+		if config.LocalMcpViaShimAcknowledgeReadiness.ValueBool() {
+			ack := true
+			local.AcknowledgeReadiness = &ack
+		}
+		body.LocalMcpViaShim = local
+	}
+	if !config.RemoteMcpViaShim.IsNull() {
+		v := gen.McpScopeRemoteMcpViaShimValue(plan.RemoteMcpViaShim.ValueString())
+		remote := &gen.McpScopeRemoteMcpViaShim{Value: &v}
+		if !config.RemoteMcpViaShimMode.IsNull() {
+			md := gen.McpScopeRemoteMcpViaShimMode(plan.RemoteMcpViaShimMode.ValueString())
+			remote.Mode = &md
+		}
+		body.RemoteMcpViaShim = remote
+	}
 	return body, diags
 }
 
@@ -766,6 +985,22 @@ func scopeDefaultsToModel(tenantID string, groupID types.String, d *adminapi.MCP
 		if own == scopeSourceGroup && m.AgentEvidenceFloorSource.ValueString() != scopeSourceGroup {
 			m.AgentEvidenceFloor = types.StringValue(scopeVettingInherit)
 		}
+	}
+
+	// The shim postures come from the scope's base posture (see source), so a
+	// group with no posture of its own reads the tenant's.
+	m.LocalMcpViaShimAcknowledgeReadiness = types.BoolNull()
+	m.LocalMcpViaShim, m.LocalMcpViaShimMode = types.StringNull(), types.StringNull()
+	m.LocalMcpViaShimEffectiveMode, m.LocalMcpViaShimOffReason = types.StringNull(), types.StringNull()
+	if l := d.LocalMcpViaShim; l != nil {
+		m.LocalMcpViaShim, m.LocalMcpViaShimMode = enumPtrToTF(l.Value), enumPtrToTF(l.Mode)
+		m.LocalMcpViaShimEffectiveMode, m.LocalMcpViaShimOffReason = enumPtrToTF(l.EffectiveMode), enumPtrToTF(l.OffReason)
+	}
+	m.RemoteMcpViaShim, m.RemoteMcpViaShimMode = types.StringNull(), types.StringNull()
+	m.RemoteMcpViaShimEffectiveMode, m.RemoteMcpViaShimOffReason = types.StringNull(), types.StringNull()
+	if rm := d.RemoteMcpViaShim; rm != nil {
+		m.RemoteMcpViaShim, m.RemoteMcpViaShimMode = enumPtrToTF(rm.Value), enumPtrToTF(rm.Mode)
+		m.RemoteMcpViaShimEffectiveMode, m.RemoteMcpViaShimOffReason = enumPtrToTF(rm.EffectiveMode), enumPtrToTF(rm.OffReason)
 	}
 	return m
 }
@@ -856,6 +1091,16 @@ func scopeDefaultsOwnedChanges(prior, fresh MCPScopeDefaultsResourceModel, body 
 	}
 	if body.AgentEvidenceFloor != nil {
 		fields = append(fields, ownedField{"agent_evidence_floor", prior.AgentEvidenceFloor, fresh.AgentEvidenceFloor})
+	}
+	if body.LocalMcpViaShim != nil {
+		fields = append(fields,
+			ownedField{"local_mcp_via_shim", prior.LocalMcpViaShim, fresh.LocalMcpViaShim},
+			ownedField{"local_mcp_via_shim_mode", prior.LocalMcpViaShimMode, fresh.LocalMcpViaShimMode})
+	}
+	if body.RemoteMcpViaShim != nil {
+		fields = append(fields,
+			ownedField{"remote_mcp_via_shim", prior.RemoteMcpViaShim, fresh.RemoteMcpViaShim},
+			ownedField{"remote_mcp_via_shim_mode", prior.RemoteMcpViaShimMode, fresh.RemoteMcpViaShimMode})
 	}
 	return changedFields(fields)
 }

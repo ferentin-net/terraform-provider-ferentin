@@ -34,4 +34,6 @@ output "salesforce_slug" {
 - `description` (String) Catalog description.
 - `display_name` (String) Display name shown in the admin console.
 - `id` (String) Same as `provider_id` — surfaced as `id` per Terraform convention.
+- `local_url` (String) `LOCAL_HTTP` only: the loopback URL the server listens on inside its app (for example `http://127.0.0.1:8866/mcp`), for adding it to an MCP client on the same Mac. Null on every other type.
+- `provider_type` (String) How the provider runs: `REMOTE_HTTP` (a remote server the gateway proxies), `SYSTEM` (first-party), `LOCAL_STDIO` (a subprocess on a developer machine) or `LOCAL_HTTP` (a server inside a desktop app on a developer's Mac, on loopback HTTP, such as Keynote). The platform never dials the two local types, so they are governed on the device, not bound to a `ferentin_mcp_server`.
 - `slug` (String) URL slug for the provider (e.g. `salesforce`, `box`).

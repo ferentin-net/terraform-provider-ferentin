@@ -22,10 +22,12 @@ type MCPProvidersDataSourceModel struct {
 }
 
 type MCPProviderListItem struct {
-	ProviderID  types.String `tfsdk:"provider_id"`
-	Slug        types.String `tfsdk:"slug"`
-	DisplayName types.String `tfsdk:"display_name"`
-	Description types.String `tfsdk:"description"`
+	ProviderID   types.String `tfsdk:"provider_id"`
+	Slug         types.String `tfsdk:"slug"`
+	DisplayName  types.String `tfsdk:"display_name"`
+	Description  types.String `tfsdk:"description"`
+	ProviderType types.String `tfsdk:"provider_type"`
+	LocalURL     types.String `tfsdk:"local_url"`
 }
 
 func NewMCPProvidersDataSource() datasource.DataSource { return &MCPProvidersDataSource{} }
@@ -66,6 +68,10 @@ func (d *MCPProvidersDataSource) Schema(_ context.Context, _ datasource.SchemaRe
 						"slug":         schema.StringAttribute{Computed: true},
 						"display_name": schema.StringAttribute{Computed: true},
 						"description":  schema.StringAttribute{Computed: true},
+						"provider_type": schema.StringAttribute{Computed: true,
+							MarkdownDescription: "`REMOTE_HTTP`, `SYSTEM`, `LOCAL_STDIO` or `LOCAL_HTTP`; see `ferentin_mcp_provider`."},
+						"local_url": schema.StringAttribute{Computed: true,
+							MarkdownDescription: "`LOCAL_HTTP` only: the loopback URL the app serves MCP on."},
 					},
 				},
 			},
@@ -82,9 +88,11 @@ func (d *MCPProvidersDataSource) Read(ctx context.Context, req datasource.ReadRe
 	out := make([]MCPProviderListItem, 0, len(provs))
 	for _, p := range provs {
 		item := MCPProviderListItem{
-			Slug:        strPtrToTF(p.McpSlug),
-			DisplayName: strPtrToTF(p.DisplayName),
-			Description: strPtrToTF(p.Description),
+			Slug:         strPtrToTF(p.McpSlug),
+			DisplayName:  strPtrToTF(p.DisplayName),
+			Description:  strPtrToTF(p.Description),
+			ProviderType: enumPtrToTF(p.ProviderType),
+			LocalURL:     strPtrToTF(p.LocalUrl),
 		}
 		if p.Id != nil {
 			item.ProviderID = types.StringValue(p.Id.String())

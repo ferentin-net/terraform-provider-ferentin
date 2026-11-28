@@ -384,9 +384,13 @@ func (r *MCPPolicyResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 					"`criteria_combinator`. Common shapes: JWT claims (`client_id`, `groups`, `email`), " +
 					"`subject.agents` (`in` / `not_in` over AI platform catalog slugs) and " +
 					"`device.group_id`.\n\n" +
-					"~> An AI agent or `device.group_id` condition is decided only on devices, so it is " +
-					"accepted only on a policy whose `provider_instances` are all local. The gateway's " +
-					"token carries neither, and an absent value satisfies no condition there.\n\n" +
+					"~> A `device.group_id` condition is decided only on devices, so it is accepted only on " +
+					"a policy whose `provider_instances` are all local: the gateway never has a device " +
+					"group, and an absent value satisfies no condition there. An AI agent condition may " +
+					"name a remote server too: token issuance reads the agent, so a `deny` applies to a " +
+					"device-bound shim token's verified agent and to another client's catalog agents, and " +
+					"a grant is credited only for a device-bound shim token at the scope's " +
+					"`agent_evidence_floor` (`ferentin_mcp_scope_defaults`, with `remote_mcp_via_shim`).\n\n" +
 					"~> **Removing criteria widens the policy**, and the provider warns at plan when an " +
 					"apply would.",
 				TypeDescription:  "Criteria type. Allowed: `claims`, `context`, `request`, `time`. Server default applies if unset.",

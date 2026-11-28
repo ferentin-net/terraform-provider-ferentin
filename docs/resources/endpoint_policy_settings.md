@@ -83,6 +83,11 @@ resource "ferentin_endpoint_policy_settings" "default" {
 
   # Count what MCP `block` rules would deny without denying anything.
   hook_rule_enforcement = "shadow"
+
+  # Deny the shell commands that hand an AI agent a raw credential
+  # (`gh auth token`, `security find-generic-password -w`, ...). The platform's
+  # default; `report_only` records them instead, for a false positive.
+  credential_protection = "enforce"
 }
 
 # Contractors get the strict posture: force all AI traffic through an allowlist, and close the network side-channels
@@ -125,6 +130,14 @@ resource "ferentin_endpoint_policy_settings" "contractors" {
 
 ### Optional
 
+- `credential_protection` (String) Whether devices deny the shell commands that hand an AI agent a raw credential (`gh auth token`, `security find-generic-password -w`, `aws configure export-credentials`, ...):
+
+* `enforce` — deny them; the platform's default
+* `report_only` — record them as `would_block` and deny none, the switch for a false positive
+
+Omit to keep the current value.
+
+~> Moving a scope to `report_only` is refused with 409 until every active device in it reports an agent build that reads this setting, so no device keeps denying what the console says it only records. A scope already on `report_only` saves normally.
 - `default_destination_action` (String) Action for an AI destination with no matching destination rule: `allow` (default) or `block`. Setting `block` makes the rule set an allowlist — verify your rules cover every sanctioned provider first.
 - `device_group_id` (String) Device group this posture overrides — reference `ferentin_device_group.<name>.group_id`. Omit for the tenant default row.
 

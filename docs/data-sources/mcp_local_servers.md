@@ -53,3 +53,4 @@ Read-Only:
 - `packages` (List of String)
 - `server_id` (String)
 - `status` (String) `pending`, `approved` or `blocked`.
+- `version_pin` (String) `pinned`, `unpinned` (an approval releases every version of a package), or null for a server with no registry package.

@@ -194,7 +194,7 @@ resource "ferentin_mcp_policy" "rehearse_block_remote" {
 `admit` and `call` are accepted only when every instance in `provider_instances` is local (`stdio_local`): the gateway reads every policy as `both`. A policy at `admit` cannot list tools in its `effect`.
 - `criteria` (Attributes List) ABAC criteria for matching MCP requests. Groups combine via `criteria_combinator`. Common shapes: JWT claims (`client_id`, `groups`, `email`), `subject.agents` (`in` / `not_in` over AI platform catalog slugs) and `device.group_id`.
 
-~> An AI agent or `device.group_id` condition is decided only on devices, so it is accepted only on a policy whose `provider_instances` are all local. The gateway's token carries neither, and an absent value satisfies no condition there.
+~> A `device.group_id` condition is decided only on devices, so it is accepted only on a policy whose `provider_instances` are all local: the gateway never has a device group, and an absent value satisfies no condition there. An AI agent condition may name a remote server too: token issuance reads the agent, so a `deny` applies to a device-bound shim token's verified agent and to another client's catalog agents, and a grant is credited only for a device-bound shim token at the scope's `agent_evidence_floor` (`ferentin_mcp_scope_defaults`, with `remote_mcp_via_shim`).
 
 ~> **Removing criteria widens the policy**, and the provider warns at plan when an apply would. (see [below for nested schema](#nestedatt--criteria))
 - `criteria_combinator` (String) How the `criteria` groups combine: `AND` or `OR`. Default `OR`, the platform's.

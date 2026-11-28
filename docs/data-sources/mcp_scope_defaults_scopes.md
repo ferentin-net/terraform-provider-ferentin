@@ -47,6 +47,10 @@ Read-Only:
 
 - `device_group_id` (String) The device group. Null on the tenant default.
 - `import_id` (String) `<tenant_id>` for the tenant default, `<tenant_id>/<device_group_id>` for a group.
+- `local_mcp_via_shim` (String) `off` or `on`: whether devices wrap machine-local HTTP MCP servers in the shim.
+- `local_mcp_via_shim_mode` (String)
+- `remote_mcp_via_shim` (String) `off` or `on`: whether devices reach the tenant's gateway servers through the shim.
+- `remote_mcp_via_shim_mode` (String)
 - `server_approval` (String)
 - `server_approval_mode` (String)
 - `source` (String) `device_group`, `tenant` or `built_in`: where the values come from.

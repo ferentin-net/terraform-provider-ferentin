@@ -5,7 +5,7 @@ subcategory: ""
 description: |-
   MCP scope defaults: what a local MCP server or tool on a managed device meets when no MCP policy applies to it, for the tenant default or for one device group. Four defaults, each enforced or rehearsed (report_only):
   server approval — a local MCP server config that is not approvedremote entry — a remote MCP server entry that is not approved; it equals server approval until devices carry the two apart, so it is read-only hereunattributed — a local MCP server started by a process the device cannot place in an identified AI agent's session (for example from Terminal.app)tool vetting — an unvetted tool on an approved local server: its mode, the action per risk rating, and the approval routing an ask_* tier needs
-  It also holds the agent evidence floor: how strongly a device must have verified the AI agent before a local MCP policy that grants on that agent applies.
+  It also holds the agent evidence floor: how strongly a device must have verified the AI agent before a local MCP policy that grants on that agent applies, and the two MCP shim postures: whether devices route machine-local HTTP MCP servers (local_mcp_via_shim) and the tenant's gateway servers (remote_mcp_via_shim) through the ferentin-mcp shim.
   Omit device_group_id for the tenant default, which every device without a group default of its own runs. Set it for one device group.
   Each default is sent only when it is in the config: one left out keeps what the tenant has, so a default can stay with the admin console.
   ~> This resource writes the endpoint posture row. The platform stores these defaults on the same row ferentin_endpoint_policy_settings manages for the scope, so the two share one version. When an apply changes both, the provider retries a write the other made stale, as long as the defaults this resource sends were not changed elsewhere. On a device group with no posture of its own, the first write here creates the group's row as a copy of the tenant default's posture. Destroying a group's ferentin_endpoint_policy_settings deletes that row, and with it the group's own scope defaults: the group then runs the tenant's, and the next plan here shows the difference. The platform refuses that delete while the group's defaults differ from the tenant's, and the settings resource leaves the row in force with a warning; deleting the device group still removes it. When both resources manage one group, make this one depends_on the settings resource so the group row is created once.
@@ -27,7 +27,7 @@ MCP scope defaults: what a local MCP server or tool on a managed device meets wh
 * **unattributed** — a local MCP server started by a process the device cannot place in an identified AI agent's session (for example from Terminal.app)
 * **tool vetting** — an unvetted tool on an approved local server: its mode, the action per risk rating, and the approval routing an `ask_*` tier needs
 
-It also holds the **agent evidence floor**: how strongly a device must have verified the AI agent before a local MCP policy that grants on that agent applies.
+It also holds the **agent evidence floor**: how strongly a device must have verified the AI agent before a local MCP policy that grants on that agent applies, and the two **MCP shim postures**: whether devices route machine-local HTTP MCP servers (`local_mcp_via_shim`) and the tenant's gateway servers (`remote_mcp_via_shim`) through the `ferentin-mcp` shim.
 
 Omit `device_group_id` for the **tenant default**, which every device without a group default of its own runs. Set it for one device group.
 
@@ -98,6 +98,18 @@ resource "ferentin_mcp_scope_defaults" "tenant" {
   # signature. Off by default, which credits no such grant. A deny naming an
   # agent applies whatever this says.
   agent_evidence_floor = "lineage_signature"
+
+  # Rehearse the MCP shim for machine-local HTTP servers (a desktop app's
+  # http://127.0.0.1:<port>/mcp): devices wrap each one in `ferentin-mcp --url`
+  # and record what admission would refuse. Enforcing it is a later apply, after
+  # the scope has run report_only.
+  local_mcp_via_shim      = "on"
+  local_mcp_via_shim_mode = "report_only"
+
+  # Reach the tenant's gateway servers through the shim, which binds each call
+  # to the device. report_only records calls that are not device-bound.
+  remote_mcp_via_shim      = "on"
+  remote_mcp_via_shim_mode = "report_only"
 }
 
 # Contractors: enforce. Tool vetting follows the tenant default's.
@@ -115,15 +127,28 @@ resource "ferentin_mcp_scope_defaults" "contractors" {
 
 ### Optional
 
-- `agent_evidence_floor` (String) The weakest device-verified agent evidence at which a grant on a local MCP server that names an AI agent (`ferentin_mcp_policy` with `effect` `allow` or `step_up` and `subject.agents` or `subject.agent_evidence`) is credited:
+- `agent_evidence_floor` (String) The weakest device-verified agent evidence at which a grant that names an AI agent (`ferentin_mcp_policy` with `effect` `allow` or `step_up` and `subject.agents` or `subject.agent_evidence`) is credited, on a local MCP server and, through a device-bound shim token (`remote_mcp_via_shim`), on a remote one:
 
 * `off` — no grant on the agent is credited; the default
 * `lineage_name` — the agent's process name in the MCP shim's lineage
 * `lineage_signature` — its kernel-verified code signature, which is what every agent a device verifies reads as today
 * `hook_correlated` — also matched to the agent's own pre-tool hook; no device reports it yet
 
-The admin console shows this as one switch, **AI agents on local servers**: on writes `lineage_signature`, off writes `off`, and a value set here reads as on when it credits calls today (`lineage_name`, `lineage_signature`). A deny naming an agent applies at any level, whatever this says. The platform decides it where a local server starts and at its tool calls; devices do not receive it. On a device group, `inherit` follows the tenant default's, and is what a group that sets none reads as. Omit to keep the current value.
+The admin console shows this as one switch, **AI agents on local servers**: on writes `lineage_signature`, off writes `off`, and a value set here reads as on when it credits calls today (`lineage_name`, `lineage_signature`). A deny naming an agent applies at any level, whatever this says. The platform decides it where a local server starts and at its tool calls, and for a remote server when it mints a device-bound shim token; devices do not receive it. On a device group, `inherit` follows the tenant default's, and is what a group that sets none reads as. Omit to keep the current value.
 - `device_group_id` (String) Device group these defaults apply to — reference `ferentin_device_group.<name>.group_id`. Omit for the tenant default. Part of the resource's identity: changing it forces replacement.
+- `local_mcp_via_shim` (String) Whether this scope's devices wrap each machine-local HTTP MCP entry (a URL on the same machine, such as `http://127.0.0.1:8866/mcp`) in `ferentin-mcp --url`, so the server behind the port goes through admission (`on`), or leave the URL entries as they are (`off`). Devices receive it while the deployment's MCP shim credential grant is on; with that off, every scope's devices receive `off` and restore their URL entries (see `local_mcp_via_shim_effective_mode`).
+
+~> Turning it on is refused until every active device in the scope runs an agent build that carries it. Omit to keep the current value.
+- `local_mcp_via_shim_acknowledge_readiness` (Boolean) Write only. `true` enforces `local_mcp_via_shim` even though the scope's report-only record shows unidentified sessions (`local_mcp_via_shim_unidentified_sessions`: a scope whose server approval default refuses will refuse those servers) or no sessions at all (`local_mcp_via_shim_no_sessions`). It is the administrator saying they have read the record. Sent with each write of `local_mcp_via_shim`; the platform does not store it.
+- `local_mcp_via_shim_mode` (String) `report_only` (the wrap carries `--report-only`: an unapproved or unidentified server is relayed and recorded as what `enforce` would do; a refusal an administrator authored, such as a block, still applies) or `enforce` (admission decides, so a strict scope refuses a server the shim cannot identify, such as one behind a Docker port).
+
+Unset, it is the scope's stored mode, and `report_only` when `local_mcp_via_shim` is `off` or is being turned on: the platform resets the mode when the posture goes off.
+
+~> `enforce` is reached only through `report_only`: the platform refuses it on a scope that is not already on (`local_mcp_via_shim_report_only_first`), so turn the posture on in one apply and enforce it in a later one. Moving to `enforce` also reads the scope's last 30 days of report-only sessions, and is refused while they show unidentified servers or no sessions at all, unless `local_mcp_via_shim_acknowledge_readiness` is `true`. Only set together with `local_mcp_via_shim`.
+- `remote_mcp_via_shim` (String) Whether this scope's devices reach the tenant's gateway MCP servers through the `ferentin-mcp` shim (`on`), which binds each call to the device, or through the URL entries the planner writes (`off`). Set it back to `off` to make devices restore their URL entries.
+
+~> Turning it on is refused unless device-bound remote MCP is switched on for the deployment and the tenant has the `mcp_shim_gateway` feature without an expiry, no MCP policy has a `client_id` condition for an agent that runs on devices without an agent condition beside it (`client_id_condition_needs_agent`), and every active device in the scope runs a build that carries it. A scope already on saves freely. Omit to keep the current value.
+- `remote_mcp_via_shim_mode` (String) `report_only` (devices write the shim wrap and the gateway records calls that are not device-bound) or `enforce` (the gateway refuses them). Unset, it is the scope's stored mode, and `report_only` when `remote_mcp_via_shim` is `off`: the platform resets the mode when the posture goes off. Moving an on scope to `enforce` runs the same checks as turning it on. Only set together with `remote_mcp_via_shim`.
 - `server_approval` (String) What a device does with a local MCP server config that no policy applies to and that is not approved:
 
 * `report_only` — report it, change nothing on the machine
@@ -149,9 +174,13 @@ Omit to keep the current policy. Clearing it (on a group, returning to the tenan
 
 - `agent_evidence_floor_source` (String) Read-only. Where the agent evidence floor in force comes from: `device_group`, `tenant` or `built_in` (none set, which is `off`).
 - `id` (String) `<tenant_id>` for the tenant default, `<tenant_id>/<device_group_id>` for a group.
+- `local_mcp_via_shim_effective_mode` (String) Read-only. The mode devices receive: `report_only` or `enforce`, or null while the posture is off or the deployment's shim credential grant is off.
+- `local_mcp_via_shim_off_reason` (String) Read-only. Why devices receive `off` while `local_mcp_via_shim` is `on`: `kill_switch` (the deployment's shim credential grant is off). Null otherwise.
 - `remote_entry` (String) Read-only. The remote entry default, which equals `server_approval` until devices carry them apart.
 - `remote_entry_mode` (String) Read-only. The remote entry default's mode.
-- `source` (String) Read-only. Where `server_approval`, `remote_entry` and `unattributed` come from: `device_group` (this group's own posture), `tenant` (the tenant default's, for a group with no posture of its own) or `built_in` (no posture at all).
+- `remote_mcp_via_shim_effective_mode` (String) Read-only. The mode the authorization server and the gateway act on: `report_only` or `enforce`, or null while the posture is off, the deployment switch is off, or the tenant feature is off.
+- `remote_mcp_via_shim_off_reason` (String) Read-only. Why the posture in effect is off while `remote_mcp_via_shim` is `on`: `kill_switch` (the deployment switch) or `tenant_feature` (the tenant's `mcp_shim_gateway` feature). Null otherwise.
+- `source` (String) Read-only. Where `server_approval`, `remote_entry`, `unattributed` and the two shim postures come from: `device_group` (this group's own posture), `tenant` (the tenant default's, for a group with no posture of its own) or `built_in` (no posture at all).
 - `tool_vetting_approval_config_source` (String) Read-only. Where the approval routing in force comes from: `device_group`, `tenant` or `built_in`.
 - `tool_vetting_mode_source` (String) Read-only. Where the tool vetting mode in force comes from: `device_group`, `tenant` or `built_in`.
 - `tool_vetting_risk_policy_source` (String) Read-only. Where the risk policy in force comes from: `device_group`, `tenant` or `built_in`.

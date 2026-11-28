@@ -104,4 +104,8 @@ resource "ferentin_mcp_local_server" "unvetted" {
 - `server_id` (String)
 - `slug` (String)
 - `steerable` (Boolean) Whether the approval reaches the fleet: the device bundle carries a match key for it (a template, packages, or an argv hash).
+- `unpinned_packages` (List of String) The packages an approval of this server releases at every version. Empty unless `version_pin` is `unpinned`.
 - `version` (Number) Optimistic-concurrency version, sent as `If-Match` on update and delete so a concurrent console edit is rejected with 412 rather than overwritten.
+- `version_pin` (String) `pinned` when approving the server releases only the version of each package its key names, so a later release is a new review; `unpinned` when it releases every version, including ones published after the review (see `unpinned_packages`). Null when the server runs no registry package (a binary, a script, a remote URL).
+
+~> When the tenant sets `local_require_version_pin` (`ferentin_mcp_governance_settings`), approving an `unpinned` server is refused with 409 `VERSION_PIN_REQUIRED` and `approval_refused` reads `true`. Name a version in the template (`npx -y @scope/pkg@1.2.3`) instead.
