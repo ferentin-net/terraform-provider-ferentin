@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -51,6 +52,8 @@ type AIAgentResourceModel struct {
 	AccessTokenLifetime     types.Int64  `tfsdk:"access_token_lifetime"`
 	RoleID                  types.String `tfsdk:"role_id"`
 	Active                  types.Bool   `tfsdk:"active"`
+	// Its own endpoint (GH #3401), read and written after the client row.
+	MCPClientLocality types.String `tfsdk:"mcp_client_locality"`
 
 	// Computed
 	AgentID           types.String `tfsdk:"agent_id"`      // internal UUID
@@ -177,6 +180,20 @@ func (r *AIAgentResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 				Default:             booldefault.StaticBool(true),
 			},
 
+			"mcp_client_locality": schema.StringAttribute{
+				MarkdownDescription: "Pin where every MCP grant of this client is treated as running: " +
+					"`device` (an agent on a managed device, which the device-bound MCP shim and device " +
+					"targets apply to) or `cloud`. Unset, the platform decides per redirect URI: a " +
+					"`localhost` redirect is `device`, a public one `cloud`.\n\n" +
+					"~> The platform clears this override whenever the client's `redirect_uris` change; " +
+					"the provider writes it again after such an update. Removing it from the config leaves " +
+					"the current override in place; clear it in the admin console.\n\n" +
+					"~> Setting it needs `clients:rw` (reading it, `clients:r`), beyond the `clients:agent:rw` " +
+					"the rest of this resource needs. Without `clients:r` it reads as null.",
+				Optional: true, Computed: true,
+				PlanModifiers: []planmodifier.String{localityPlan{}},
+				Validators:    []validator.String{stringvalidator.OneOf("device", "cloud")},
+			},
 			"agent_id":      schema.StringAttribute{Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
 			"client_id":     schema.StringAttribute{Computed: true, MarkdownDescription: "Public fc_* identifier the agent presents at runtime.", PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
 			"client_secret": schema.StringAttribute{Computed: true, Sensitive: true, MarkdownDescription: "Server-issued secret; only returned on Create for client_secret_* auth methods.", PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()}},
@@ -244,6 +261,10 @@ func (r *AIAgentResource) Create(ctx context.Context, req resource.CreateRequest
 		return
 	}
 	state := agentToModel(tenantID, agent)
+	// Saved before the locality write, so a failure there leaves the client
+	// in state rather than orphaned.
+	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
+	r.syncLocality(ctx, tenantID, plan.MCPClientLocality, &state, &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
@@ -266,6 +287,7 @@ func (r *AIAgentResource) Read(ctx context.Context, req resource.ReadRequest, re
 	refreshed := agentToModel(tenantID, agent)
 	// Preserve the server-issued client_secret from prior state (Read doesn't return it).
 	refreshed.ClientSecret = state.ClientSecret
+	r.syncLocality(ctx, tenantID, types.StringNull(), &refreshed, &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &refreshed)...)
 }
 
@@ -299,7 +321,95 @@ func (r *AIAgentResource) Update(ctx context.Context, req resource.UpdateRequest
 	}
 	refreshed := agentToModel(tenantID, agent)
 	refreshed.ClientSecret = state.ClientSecret
+	// Also after an update that leaves the locality alone: a redirect_uris
+	// change cleared the override, and this writes it again.
+	r.syncLocality(ctx, tenantID, plan.MCPClientLocality, &refreshed, &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &refreshed)...)
+}
+
+// syncLocality reads the client's MCP locality override into m and, when want
+// is a known value that differs, writes it. A 404 from the locality endpoint,
+// right after the client itself was read, is a platform build without it: the
+// override reads as null, and writing one is an error.
+//
+// The endpoint is authorized by clients:r / clients:rw, not the
+// clients:agent:* scopes the rest of this resource needs, so a 403 on the read
+// is not an error unless the config sets the override: a token scoped to AI
+// agents alone must keep managing agents that do not.
+func (r *AIAgentResource) syncLocality(ctx context.Context, tenantID string, want types.String,
+	m *AIAgentResourceModel, diags *diag.Diagnostics) {
+	m.MCPClientLocality = types.StringNull()
+	configured := !want.IsNull() && !want.IsUnknown()
+	got, err := r.sdk.OIDCClients().GetMCPClientLocality(ctx, tenantID, m.AgentID.ValueString())
+	switch {
+	case errors.Is(err, adminapi.ErrNotFound):
+		got = nil
+	case errors.Is(err, adminapi.ErrForbidden) && !configured:
+		return
+	case errors.Is(err, adminapi.ErrForbidden):
+		addLocalityForbidden(diags, err)
+		return
+	case err != nil:
+		addSDKError(diags, "Failed to read the AI agent's MCP client locality", err)
+		return
+	}
+	if got != nil {
+		m.MCPClientLocality = strPtrToTF(got.Override)
+	}
+	if want.IsNull() || want.IsUnknown() || m.MCPClientLocality.Equal(want) {
+		return
+	}
+	if got == nil {
+		diags.AddAttributeError(path.Root("mcp_client_locality"), "MCP client locality is not supported",
+			"The platform has no MCP client locality endpoint for this client (404). It needs an admin-api "+
+				"with GH #3401; remove mcp_client_locality until then.")
+		return
+	}
+	set, err := r.sdk.OIDCClients().SetMCPClientLocality(ctx, tenantID, m.AgentID.ValueString(), want.ValueString())
+	if errors.Is(err, adminapi.ErrForbidden) {
+		addLocalityForbidden(diags, err)
+		return
+	}
+	if err != nil {
+		addSDKError(diags, "Failed to set the AI agent's MCP client locality", err)
+		return
+	}
+	m.MCPClientLocality = strPtrToTF(set.Override)
+}
+
+func addLocalityForbidden(diags *diag.Diagnostics, err error) {
+	diags.AddAttributeError(path.Root("mcp_client_locality"),
+		"Setting mcp_client_locality needs clients:rw",
+		"The platform authorizes an OIDC client's MCP locality with `clients:r` to read and `clients:rw` "+
+			"to set, not the `clients:agent:*` scopes the rest of ferentin_ai_agent needs. Grant the "+
+			"provider's client `clients:rw`, or remove mcp_client_locality.\n\nDetails: "+err.Error())
+}
+
+// localityPlan plans mcp_client_locality. Configured: as written. Not
+// configured: the state value, unless redirect_uris may change, which makes the
+// platform clear the override, so the value is unknown until the update reads
+// it.
+type localityPlan struct{}
+
+func (localityPlan) Description(context.Context) string {
+	return "keeps the override unless redirect_uris change, which clears it"
+}
+
+func (m localityPlan) MarkdownDescription(ctx context.Context) string { return m.Description(ctx) }
+
+func (localityPlan) PlanModifyString(ctx context.Context, req planmodifier.StringRequest, resp *planmodifier.StringResponse) {
+	if !req.ConfigValue.IsNull() || req.State.Raw.IsNull() || req.Plan.Raw.IsNull() {
+		return
+	}
+	var planned, prior types.List
+	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, path.Root("redirect_uris"), &planned)...)
+	resp.Diagnostics.Append(req.State.GetAttribute(ctx, path.Root("redirect_uris"), &prior)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	if planned.Equal(prior) {
+		resp.PlanValue = req.StateValue
+	}
 }
 
 func (r *AIAgentResource) Delete(ctx context.Context, req resource.DeleteRequest, resp *resource.DeleteResponse) {

@@ -95,6 +95,53 @@ the provider adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   (ferentin-net/terraform-provider-ferentin#18)
 
 ### Added
+- **`ferentin_mcp_governance_settings`**: the tenant's MCP fail posture
+  (ferentin-platform GH #3372). `access_fail_posture` and
+  `content_fail_posture` (`open` or `closed`) decide what the gateway's
+  `tools/call` checks do when they cannot decide; a tenant that never set
+  them runs `closed`. `local_require_version_pin` (GH #3475) makes the
+  platform refuse to approve a local MCP server that would release every
+  version of a package. One per tenant: create adopts the stored settings,
+  a posture left out of config is written back as stored, and destroy
+  leaves them in force. Opening the content posture needs `policy:rw`, and
+  that 403 and a concurrent edit's 409 get their own messages.
+- **MCP shim postures on `ferentin_mcp_scope_defaults`** (GH #3448, #3398):
+  `local_mcp_via_shim` wraps machine-local HTTP MCP servers (a desktop app's
+  `http://127.0.0.1:<port>/mcp`) in `ferentin-mcp --url` so they go through
+  admission; `remote_mcp_via_shim` routes the tenant's gateway servers
+  through the shim, which binds each call to the device. Each has a
+  `_mode` (`report_only` or `enforce`), read-only `_effective_mode` and
+  `_off_reason` (the deployment switch or tenant feature that holds it
+  off), and the local one a write-only
+  `local_mcp_via_shim_acknowledge_readiness`. An unset mode is planned as
+  the platform decides it: `report_only` when the posture is off (turning it
+  off resets the mode) or, for the local one, being turned on; otherwise the
+  stored mode. `ferentin_mcp_scope_defaults_scopes` lists both postures.
+- **`credential_protection` on `ferentin_endpoint_policy_settings`**
+  (ferentin-platform 0fdeb84c4): `enforce`, the default, denies the shell
+  commands that hand an AI agent a raw credential; `report_only` records
+  them instead. Sent only when configured. The platform refuses a move to
+  `report_only` with 409 until the scope's fleet reads the setting, and
+  that refusal is reported as fleet readiness rather than a name clash.
+  `ferentin_endpoint_policy_settings_scopes` reports it.
+- **`mcp_client_locality` on `ferentin_ai_agent`** (GH #3401): pins every MCP
+  grant of the client to `device` or `cloud`, overriding the per-redirect
+  answer. The platform clears the override whenever `redirect_uris` change,
+  so the provider writes it again after such an update and plans it unknown
+  when `redirect_uris` change and it is not configured. Removing it from
+  config leaves the override in place. A platform without the endpoint
+  reads it as null. The platform authorizes it with `clients:r` /
+  `clients:rw`, not `clients:agent:rw`: without `clients:r` it reads as null,
+  and setting it without `clients:rw` fails with an error naming the scope.
+- **Version pins on local MCP servers** (GH #3475): `ferentin_mcp_local_server`
+  reports `version_pin` (`pinned`, `unpinned`, or null for a server with no
+  registry package) and `unpinned_packages`, and
+  `ferentin_mcp_local_servers` lists `version_pin`. A `VERSION_PIN_REQUIRED`
+  refusal names the packages and the fix.
+- **`provider_type` and `local_url` on `ferentin_mcp_provider` and
+  `ferentin_mcp_providers`**, so the catalog's `LOCAL_HTTP` providers (a
+  server inside a desktop app, such as Keynote, Pages and Numbers) can be
+  told apart from remote ones.
 - **`ferentin_mcp_policy` is the unified MCP policy.** New arguments:
   `targets` (what the policy selects on a device: `host`, `url_prefix`,
   `package`, `argv_template`, `argv_hash`, `argv_contains`, `class`,
@@ -457,6 +504,14 @@ the provider adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   SDK now calls the right ones.
 
 ### Changed
+- **`ferentin_mcp_policy`'s docs allow an AI agent condition on a remote
+  server.** Since ferentin-platform GH #3390 token issuance reads the agent,
+  so the platform accepts `subject.agents` on a policy that names a remote
+  server: a deny applies to a device-bound shim token's verified agent and
+  to another client's catalog agents, and a grant is credited only for a
+  device-bound shim token at the scope's `agent_evidence_floor`. A
+  `device.group_id` condition is still local only. The
+  `agent_evidence_floor` docs say it now applies to those remote grants too.
 - **The provider overview indexes the provider.** `docs/index.md` (the
   Registry's landing page for the provider) now lists the guides, and every
   resource and data source grouped by area: AI gateway, managed endpoints,

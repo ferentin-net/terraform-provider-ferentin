@@ -470,6 +470,9 @@ func TestMCPScopeDefaults_ValidateConfig(t *testing.T) {
 		"floor inherit on a group":     {map[string]tftypes.Value{"device_group_id": tfStr(scopeTestGroupID), "agent_evidence_floor": tfStr("inherit")}, ""},
 		"floor inherit on the tenant":  {map[string]tftypes.Value{"agent_evidence_floor": tfStr("inherit")}, "device group only"},
 		"floor level on the tenant":    {map[string]tftypes.Value{"agent_evidence_floor": tfStr("lineage_signature")}, ""},
+		"local shim off enforced":      {map[string]tftypes.Value{"local_mcp_via_shim": tfStr("off"), "local_mcp_via_shim_mode": tfStr("enforce")}, "cannot be enforced"},
+		"local shim on enforced":       {map[string]tftypes.Value{"local_mcp_via_shim": tfStr("on"), "local_mcp_via_shim_mode": tfStr("enforce")}, ""},
+		"remote shim off enforced":     {map[string]tftypes.Value{"remote_mcp_via_shim": tfStr("off"), "remote_mcp_via_shim_mode": tfStr("enforce")}, ""},
 	} {
 		resp := &resource.ValidateConfigResponse{}
 		(&MCPScopeDefaultsResource{}).ValidateConfig(ctx, resource.ValidateConfigRequest{
@@ -582,5 +585,95 @@ func TestRetryStalePostureVersion_RereadNotFound(t *testing.T) {
 		func() (string, []string, error) { return "", nil, adminapi.ErrNotFound })
 	if !errors.Is(err, adminapi.ErrNotFound) || !errors.Is(err, adminapi.ErrPreconditionFailed) {
 		t.Errorf("err = %v, want both ErrNotFound and ErrPreconditionFailed", err)
+	}
+}
+
+// The shim mode plan mirrors McpScopeDefaultsService: off resets the mode, an
+// omitted mode keeps the stored one, and the local posture turned on from off
+// starts at report_only.
+func TestShimModeFor(t *testing.T) {
+	s, null, unk := types.StringValue, types.StringNull(), types.StringUnknown()
+	for name, tc := range map[string]struct {
+		value, stateValue, stateMode types.String
+		haveState, local             bool
+		want                         types.String
+	}{
+		"value unknown":                {unk, s("on"), s("enforce"), true, true, unk},
+		"value unset keeps state":      {null, s("on"), s("enforce"), true, false, s("enforce")},
+		"value unset, no state":        {null, null, null, false, false, unk},
+		"off resets (remote)":          {s("off"), s("on"), s("enforce"), true, false, s("report_only")},
+		"off resets (local)":           {s("off"), s("on"), s("enforce"), true, true, s("report_only")},
+		"on on create":                 {s("on"), null, null, false, true, unk},
+		"remote on keeps stored":       {s("on"), s("off"), s("enforce"), true, false, s("enforce")},
+		"local stays on keeps stored":  {s("on"), s("on"), s("enforce"), true, true, s("enforce")},
+		"local turned on: report_only": {s("on"), s("off"), s("enforce"), true, true, s("report_only")},
+	} {
+		if got := shimModeFor(tc.value, tc.stateValue, tc.stateMode, tc.haveState, tc.local); !got.Equal(tc.want) {
+			t.Errorf("%s: got %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
+// A shim posture is sent only when configured, and its mode and the readiness
+// acknowledgement only when they are.
+func TestScopeDefaultsToWrite_ShimPostures(t *testing.T) {
+	plan := MCPScopeDefaultsResourceModel{
+		ToolVettingRiskPolicy:     types.ObjectNull(localMcpRiskPolicyAttrTypes),
+		ToolVettingApprovalConfig: jsontypes.NewNormalizedNull(),
+		LocalMcpViaShim:           types.StringValue("on"),
+		LocalMcpViaShimMode:       types.StringValue("enforce"), // planned from state
+		RemoteMcpViaShim:          types.StringValue("on"),
+		RemoteMcpViaShimMode:      types.StringValue("enforce"),
+	}
+	config := plan
+	config.LocalMcpViaShimMode = types.StringNull()
+	body, d := scopeDefaultsToWrite(plan, config)
+	if d.HasError() {
+		t.Fatal(d)
+	}
+	if l := body.LocalMcpViaShim; l == nil || *l.Value != "on" || l.Mode != nil || l.AcknowledgeReadiness != nil {
+		t.Errorf("local = %+v, want value on with no mode and no acknowledgement", l)
+	}
+	if r := body.RemoteMcpViaShim; r == nil || *r.Value != "on" || r.Mode == nil || *r.Mode != "enforce" {
+		t.Errorf("remote = %+v, want on / enforce", r)
+	}
+
+	config.LocalMcpViaShimMode = types.StringValue("enforce")
+	config.LocalMcpViaShimAcknowledgeReadiness = types.BoolValue(true)
+	body, _ = scopeDefaultsToWrite(plan, config)
+	if l := body.LocalMcpViaShim; l.Mode == nil || *l.Mode != "enforce" || l.AcknowledgeReadiness == nil || !*l.AcknowledgeReadiness {
+		t.Errorf("local = %+v, want enforce with the acknowledgement", l)
+	}
+
+	config.LocalMcpViaShim, config.RemoteMcpViaShim = types.StringNull(), types.StringNull()
+	body, _ = scopeDefaultsToWrite(plan, config)
+	if body.LocalMcpViaShim != nil || body.RemoteMcpViaShim != nil {
+		t.Errorf("unconfigured shim postures sent: %+v / %+v", body.LocalMcpViaShim, body.RemoteMcpViaShim)
+	}
+}
+
+func TestScopeDefaultsToModel_ShimPostures(t *testing.T) {
+	on, rep, ks := gen.McpScopeLocalMcpViaShimValue("on"), gen.McpScopeLocalMcpViaShimMode("report_only"),
+		gen.McpScopeLocalMcpViaShimOffReason("kill_switch")
+	ron, enf, eff := gen.McpScopeRemoteMcpViaShimValue("on"), gen.McpScopeRemoteMcpViaShimMode("enforce"),
+		gen.McpScopeRemoteMcpViaShimEffectiveMode("enforce")
+	m := scopeDefaultsToModel(fixtureTenantID, types.StringNull(), &adminapi.MCPScopeDefaults{
+		LocalMcpViaShim:  &gen.McpScopeLocalMcpViaShim{Value: &on, Mode: &rep, OffReason: &ks},
+		RemoteMcpViaShim: &gen.McpScopeRemoteMcpViaShim{Value: &ron, Mode: &enf, EffectiveMode: &eff},
+	})
+	if m.LocalMcpViaShim.ValueString() != "on" || m.LocalMcpViaShimMode.ValueString() != "report_only" ||
+		!m.LocalMcpViaShimEffectiveMode.IsNull() || m.LocalMcpViaShimOffReason.ValueString() != "kill_switch" {
+		t.Errorf("local = %v %v %v %v", m.LocalMcpViaShim, m.LocalMcpViaShimMode, m.LocalMcpViaShimEffectiveMode,
+			m.LocalMcpViaShimOffReason)
+	}
+	if m.RemoteMcpViaShim.ValueString() != "on" || m.RemoteMcpViaShimMode.ValueString() != "enforce" ||
+		m.RemoteMcpViaShimEffectiveMode.ValueString() != "enforce" || !m.RemoteMcpViaShimOffReason.IsNull() {
+		t.Errorf("remote = %v %v %v %v", m.RemoteMcpViaShim, m.RemoteMcpViaShimMode, m.RemoteMcpViaShimEffectiveMode,
+			m.RemoteMcpViaShimOffReason)
+	}
+	// A platform build without the postures reads them as null.
+	m = scopeDefaultsToModel(fixtureTenantID, types.StringNull(), &adminapi.MCPScopeDefaults{})
+	if !m.LocalMcpViaShim.IsNull() || !m.RemoteMcpViaShimMode.IsNull() || !m.LocalMcpViaShimAcknowledgeReadiness.IsNull() {
+		t.Errorf("absent postures = %v / %v", m.LocalMcpViaShim, m.RemoteMcpViaShimMode)
 	}
 }

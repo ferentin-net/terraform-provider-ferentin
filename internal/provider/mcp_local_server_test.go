@@ -3,6 +3,8 @@ package provider
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	rschema "github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -19,6 +22,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-go/tftypes"
 
 	"github.com/ferentin-net/ferentin-cli-app/pkg/adminapi"
+	"github.com/ferentin-net/ferentin-cli-app/pkg/adminapi/gen"
 )
 
 const testLocalServerID = "7f3d9b1c-2a4e-4c8f-9d0b-1e2f3a4b5c6d"
@@ -339,5 +343,41 @@ func TestArgvTemplateUsable(t *testing.T) {
 		if !resp.Diagnostics.HasError() || !strings.Contains(resp.Diagnostics.Errors()[0].Summary(), tc.wantErr) {
 			t.Errorf("%s: diags = %v, want %q", name, resp.Diagnostics, tc.wantErr)
 		}
+	}
+}
+
+func TestAddVersionPinRequired(t *testing.T) {
+	pin := &adminapi.HTTPError{Status: http.StatusConflict,
+		Body: `{"error":{"code":"VERSION_PIN_REQUIRED","parameters":{"unpinned_packages":["npm:@acme/server"]}}}`}
+	var d diag.Diagnostics
+	if !addVersionPinRequired(&d, "op", fmt.Errorf("set status: %w", pin)) {
+		t.Fatal("VERSION_PIN_REQUIRED not recognised")
+	}
+	if detail := d.Errors()[0].Detail(); !strings.Contains(detail, "npm:@acme/server") {
+		t.Errorf("detail does not name the package: %s", detail)
+	}
+	for name, err := range map[string]error{
+		"argv too long": &adminapi.HTTPError{Status: http.StatusConflict, Body: `{"error":{"code":"ARGV_TOO_LONG"}}`},
+		"not a 409":     &adminapi.HTTPError{Status: http.StatusBadRequest, Body: `VERSION_PIN_REQUIRED`},
+		"plain error":   errors.New("boom"),
+	} {
+		var d diag.Diagnostics
+		if addVersionPinRequired(&d, "op", err) || d.HasError() {
+			t.Errorf("%s: claimed as VERSION_PIN_REQUIRED", name)
+		}
+	}
+}
+
+func TestLocalServerToModel_VersionPin(t *testing.T) {
+	unpinned := gen.LocalServerResponseVersionPin("unpinned")
+	m := localServerToModel(fixtureTenantID, &adminapi.MCPLocalServer{
+		VersionPin: &unpinned, UnpinnedPackages: &[]string{"npm:@acme/server"},
+	})
+	if m.VersionPin.ValueString() != "unpinned" || len(m.UnpinnedPackages.Elements()) != 1 {
+		t.Errorf("version_pin = %v, unpinned_packages = %v", m.VersionPin, m.UnpinnedPackages)
+	}
+	m = localServerToModel(fixtureTenantID, &adminapi.MCPLocalServer{})
+	if !m.VersionPin.IsNull() || m.UnpinnedPackages.IsNull() || len(m.UnpinnedPackages.Elements()) != 0 {
+		t.Errorf("absent: version_pin = %v, unpinned_packages = %v", m.VersionPin, m.UnpinnedPackages)
 	}
 }

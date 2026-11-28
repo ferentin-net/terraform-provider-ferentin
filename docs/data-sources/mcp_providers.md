@@ -35,5 +35,7 @@ Read-Only:
 
 - `description` (String)
 - `display_name` (String)
+- `local_url` (String) `LOCAL_HTTP` only: the loopback URL the app serves MCP on.
 - `provider_id` (String)
+- `provider_type` (String) `REMOTE_HTTP`, `SYSTEM`, `LOCAL_STDIO` or `LOCAL_HTTP`; see `ferentin_mcp_provider`.
 - `slug` (String)

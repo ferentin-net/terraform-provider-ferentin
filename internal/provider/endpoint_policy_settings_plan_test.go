@@ -39,7 +39,8 @@ func TestAddEndpointSettingsWriteError_EnforceConflict(t *testing.T) {
 		"not sent (config omits it)": {adminapi.EndpointPolicySettingsWrite{}, types.StringValue("enforce"), false},
 	} {
 		var d diag.Diagnostics
-		addEndpointSettingsWriteError(&d, "Failed to update endpoint policy settings", conflict, tc.sent, tc.prior)
+		addEndpointSettingsWriteError(&d, "Failed to update endpoint policy settings", conflict, tc.sent,
+			EndpointPolicySettingsResourceModel{HookRuleEnforcement: tc.prior})
 		if len(d.Errors()) != 1 {
 			t.Fatalf("%s: errors = %v, want exactly one", name, d.Errors())
 		}
@@ -53,6 +54,48 @@ func TestAddEndpointSettingsWriteError_EnforceConflict(t *testing.T) {
 		if !tc.wantFleet && !strings.Contains(summary, "conflict with existing resource") {
 			t.Errorf("%s: summary = %q, want addSDKError's generic conflict message", name, summary)
 		}
+	}
+}
+
+// credential_protection's 409 is the other way round: the platform refuses a
+// move to report_only until the fleet reads it.
+func TestAddEndpointSettingsWriteError_CredentialReportOnlyConflict(t *testing.T) {
+	conflict := fmt.Errorf("upsert: %w", adminapi.ErrConflict)
+	sending := func(v string) adminapi.EndpointPolicySettingsWrite {
+		c := gen.EndpointPolicySettingsRequestCredentialProtection(v)
+		return adminapi.EndpointPolicySettingsWrite{CredentialProtection: &c}
+	}
+	for name, tc := range map[string]struct {
+		sent      adminapi.EndpointPolicySettingsWrite
+		prior     types.String
+		wantFleet bool
+	}{
+		"create sending report_only": {sending("report_only"), types.StringNull(), true},
+		"enforce to report_only":     {sending("report_only"), types.StringValue("enforce"), true},
+		"already report_only":        {sending("report_only"), types.StringValue("report_only"), false},
+		"sending enforce":            {sending("enforce"), types.StringValue("report_only"), false},
+		"not sent (config omits it)": {adminapi.EndpointPolicySettingsWrite{}, types.StringValue("enforce"), false},
+	} {
+		var d diag.Diagnostics
+		addEndpointSettingsWriteError(&d, "Failed to update endpoint policy settings", conflict, tc.sent,
+			EndpointPolicySettingsResourceModel{CredentialProtection: tc.prior})
+		if len(d.Errors()) != 1 {
+			t.Fatalf("%s: errors = %v, want exactly one", name, d.Errors())
+		}
+		summary := d.Errors()[0].Summary()
+		if got := strings.Contains(summary, "credential_protection"); got != tc.wantFleet {
+			t.Errorf("%s: summary = %q, want credential readiness message = %v", name, summary, tc.wantFleet)
+		}
+	}
+
+	// Both moves in one apply name both.
+	h := gen.EndpointPolicySettingsRequestHookRuleEnforcement("enforce")
+	body := sending("report_only")
+	body.HookRuleEnforcement = &h
+	var d diag.Diagnostics
+	addEndpointSettingsWriteError(&d, "op", conflict, body, EndpointPolicySettingsResourceModel{})
+	if s := d.Errors()[0].Summary(); !strings.Contains(s, "hook_rule_enforcement") || !strings.Contains(s, "credential_protection") {
+		t.Errorf("summary = %q, want both moves named", s)
 	}
 }
 

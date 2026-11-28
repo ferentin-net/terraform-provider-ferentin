@@ -560,6 +560,7 @@ func (p *FerentinProvider) Resources(_ context.Context) []func() resource.Resour
 		NewEndpointPolicySettingsResource,
 		NewEndpointSandboxResource,
 		NewMCPScopeDefaultsResource,
+		NewMCPGovernanceSettingsResource,
 	}
 }
 

@@ -30,6 +30,11 @@ resource "ferentin_endpoint_policy_settings" "default" {
 
   # Count what MCP `block` rules would deny without denying anything.
   hook_rule_enforcement = "shadow"
+
+  # Deny the shell commands that hand an AI agent a raw credential
+  # (`gh auth token`, `security find-generic-password -w`, ...). The platform's
+  # default; `report_only` records them instead, for a false positive.
+  credential_protection = "enforce"
 }
 
 # Contractors get the strict posture: force all AI traffic through an allowlist, and close the network side-channels

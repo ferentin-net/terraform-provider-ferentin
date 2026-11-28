@@ -43,6 +43,11 @@ resource "ferentin_ai_agent" "claude_desktop" {
   jwks_uri                   = "https://agents.example.com/.well-known/jwks.json"
   access_token_lifetime      = 900
 
+  # Treat every MCP grant of this client as running on a managed device, so
+  # the device-bound MCP shim and device targets apply to it. Unset, the
+  # platform decides per redirect URI.
+  mcp_client_locality = "device"
+
   active = true
 }
 
@@ -101,6 +106,11 @@ Left unset, the platform applies its own default, which does **not** include `cl
 
 Deliberately not defaulted by the provider: this is a capability set, and deriving it from `application_type` would change what a client can do without the change appearing as an operator-authored diff. It can also emit a set the actor is not permitted to write — `AgentClientScopeAllowlist` constrains agent clients to `client_credentials` / `authorization_code` for an actor holding `clients:agent:rw` but not `clients:rw`.
 - `jwks_uri` (String)
+- `mcp_client_locality` (String) Pin where every MCP grant of this client is treated as running: `device` (an agent on a managed device, which the device-bound MCP shim and device targets apply to) or `cloud`. Unset, the platform decides per redirect URI: a `localhost` redirect is `device`, a public one `cloud`.
+
+~> The platform clears this override whenever the client's `redirect_uris` change; the provider writes it again after such an update. Removing it from the config leaves the current override in place; clear it in the admin console.
+
+~> Setting it needs `clients:rw` (reading it, `clients:r`), beyond the `clients:agent:rw` the rest of this resource needs. Without `clients:r` it reads as null.
 - `redirect_uris` (List of String)
 - `role_id` (String) Bound IaC/agent role UUID.
 - `scopes` (List of String) Constrained to the agent-client allowlist: `llm`, `mcp`, `summarizer`, plus OIDC standards. The platform's AgentClientScopeAllowlist rejects anything else.

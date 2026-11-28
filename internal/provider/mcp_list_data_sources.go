@@ -293,6 +293,10 @@ type MCPScopeDefaultsScopeItem struct {
 	Unattributed       types.String `tfsdk:"unattributed"`
 	UnattributedMode   types.String `tfsdk:"unattributed_mode"`
 	ToolVettingMode    types.String `tfsdk:"tool_vetting_mode"`
+	LocalMcpViaShim    types.String `tfsdk:"local_mcp_via_shim"`
+	LocalShimMode      types.String `tfsdk:"local_mcp_via_shim_mode"`
+	RemoteMcpViaShim   types.String `tfsdk:"remote_mcp_via_shim"`
+	RemoteShimMode     types.String `tfsdk:"remote_mcp_via_shim_mode"`
 	Version            types.Int64  `tfsdk:"version"`
 }
 
@@ -334,6 +338,12 @@ func (d *MCPScopeDefaultsScopesDataSource) Schema(_ context.Context, _ datasourc
 					"unattributed_mode":    schema.StringAttribute{Computed: true},
 					"tool_vetting_mode": schema.StringAttribute{Computed: true,
 						MarkdownDescription: "The scope's own value; `inherit` or null on a group that follows the tenant's."},
+					"local_mcp_via_shim": schema.StringAttribute{Computed: true,
+						MarkdownDescription: "`off` or `on`: whether devices wrap machine-local HTTP MCP servers in the shim."},
+					"local_mcp_via_shim_mode": schema.StringAttribute{Computed: true},
+					"remote_mcp_via_shim": schema.StringAttribute{Computed: true,
+						MarkdownDescription: "`off` or `on`: whether devices reach the tenant's gateway servers through the shim."},
+					"remote_mcp_via_shim_mode": schema.StringAttribute{Computed: true},
 					"version": schema.Int64Attribute{Computed: true,
 						MarkdownDescription: "The posture row's version. Null for a tenant with no posture row yet."},
 				}},
@@ -388,6 +398,9 @@ func scopeDefaultsListItem(tenantID string, groupID types.String, d *adminapi.MC
 		DeviceGroupID: m.DeviceGroupID, ImportID: m.ID, Source: m.Source,
 		ServerApproval: m.ServerApproval, ServerApprovalMode: m.ServerApprovalMode,
 		Unattributed: m.Unattributed, UnattributedMode: m.UnattributedMode,
-		ToolVettingMode: m.ToolVettingMode, Version: m.Version,
+		ToolVettingMode: m.ToolVettingMode,
+		LocalMcpViaShim: m.LocalMcpViaShim, LocalShimMode: m.LocalMcpViaShimMode,
+		RemoteMcpViaShim: m.RemoteMcpViaShim, RemoteShimMode: m.RemoteMcpViaShimMode,
+		Version: m.Version,
 	}
 }

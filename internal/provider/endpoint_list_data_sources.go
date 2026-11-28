@@ -334,6 +334,7 @@ type EndpointPolicySettingsScopeItem struct {
 	ImportID                 types.String `tfsdk:"import_id"`
 	DefaultDestinationAction types.String `tfsdk:"default_destination_action"`
 	HookRuleEnforcement      types.String `tfsdk:"hook_rule_enforcement"`
+	CredentialProtection     types.String `tfsdk:"credential_protection"`
 	ManagedBy                types.String `tfsdk:"managed_by"`
 	LastModifiedBy           types.String `tfsdk:"last_modified_by"`
 }
@@ -368,6 +369,7 @@ func (d *EndpointPolicySettingsScopesDataSource) Schema(_ context.Context, _ dat
 						MarkdownDescription: "`<tenant_id>` for the tenant default, `<tenant_id>/<device_group_id>` for an override."},
 					"default_destination_action": schema.StringAttribute{Computed: true},
 					"hook_rule_enforcement":      schema.StringAttribute{Computed: true},
+					"credential_protection":      schema.StringAttribute{Computed: true},
 				})},
 			},
 		},
@@ -393,6 +395,7 @@ func (d *EndpointPolicySettingsScopesDataSource) Read(ctx context.Context, req d
 			DeviceGroupID: m.DeviceGroupID, ImportID: m.ID,
 			DefaultDestinationAction: m.DefaultDestinationAction,
 			HookRuleEnforcement:      m.HookRuleEnforcement,
+			CredentialProtection:     m.CredentialProtection,
 			ManagedBy:                m.ManagedBy, LastModifiedBy: m.LastModifiedBy,
 		})
 	}
@@ -508,6 +511,7 @@ type MCPLocalServerListItem struct {
 	EffectiveStatus types.String `tfsdk:"effective_status"`
 	ArgvTemplate    types.List   `tfsdk:"argv_template"`
 	Packages        types.List   `tfsdk:"packages"`
+	VersionPin      types.String `tfsdk:"version_pin"`
 	ManagedBy       types.String `tfsdk:"managed_by"`
 	LastModifiedBy  types.String `tfsdk:"last_modified_by"`
 }
@@ -540,6 +544,8 @@ func (d *MCPLocalServersDataSource) Schema(_ context.Context, _ datasource.Schem
 					"effective_status": schema.StringAttribute{Computed: true},
 					"argv_template":    schema.ListAttribute{Computed: true, ElementType: types.StringType},
 					"packages":         schema.ListAttribute{Computed: true, ElementType: types.StringType},
+					"version_pin": schema.StringAttribute{Computed: true, MarkdownDescription: "`pinned`, `unpinned` " +
+						"(an approval releases every version of a package), or null for a server with no registry package."},
 				})},
 			},
 		},
@@ -564,7 +570,7 @@ func (d *MCPLocalServersDataSource) Read(ctx context.Context, req datasource.Rea
 		data.Servers = append(data.Servers, MCPLocalServerListItem{
 			ServerID: m.ServerID, ImportID: m.ID, DisplayName: m.DisplayName, Kind: m.Kind,
 			DeclaredVia: m.DeclaredVia, Status: m.Status, EffectiveStatus: m.EffectiveStatus,
-			ArgvTemplate: m.ArgvTemplate, Packages: m.Packages,
+			ArgvTemplate: m.ArgvTemplate, Packages: m.Packages, VersionPin: m.VersionPin,
 			ManagedBy: m.ManagedBy, LastModifiedBy: m.LastModifiedBy,
 		})
 	}

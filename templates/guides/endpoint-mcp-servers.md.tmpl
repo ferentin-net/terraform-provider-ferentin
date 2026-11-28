@@ -114,6 +114,7 @@ resource "ferentin_mcp_local_server" "okta" {
 
 ~> The template ships **verbatim** in the signed policy bundle to every managed device, so never put a credential or anything private in it. A device compares a template with the command line after replacing credentials with `[redacted]`, and the platform refuses that marker in a template; approve a server that takes a credential on its command line by `catalog_slug` instead.
 
+An approval keyed on a package with no version, such as `npx -y @acme/server`, releases every version of it, including ones published after your review; the server's `version_pin` reads `unpinned` and `unpinned_packages` names them. Name the version in the template (`@acme/server@1.2.3`) so a new release is a new review. To make that the rule, set `local_require_version_pin = true` on [`ferentin_mcp_governance_settings`](../resources/mcp_governance_settings.md): the platform then refuses to approve an unpinned server with 409 `VERSION_PIN_REQUIRED`, and servers already approved keep their approval.
 
 Known-bad local packages are denied by the policy in step 1.
 
@@ -148,6 +149,8 @@ resource "ferentin_endpoint_policy_settings" "default" {
 Start at `report_only` and read what the fleet reports before moving to `quarantine`. Or rehearse it: `server_approval = "quarantine"` with `server_approval_mode = "report_only"` records what quarantining would move aside, and changes nothing on the machine.
 
 `mcp_gateway_url` is where the agent points approved server configs. Leaving it out of the config **clears** it, and the agent stops rewriting MCP client configs.
+
+A server inside a desktop app (Keynote, Pages and Numbers serve MCP on `http://127.0.0.1:<port>/mcp`) is a URL entry, not a command line, so nothing governs it until `local_mcp_via_shim = "on"` on `ferentin_mcp_scope_defaults`. Devices then wrap each machine-local HTTP entry in `ferentin-mcp --url`, and the server behind the port goes through admission. Turn it on with `local_mcp_via_shim_mode = "report_only"` first: the platform refuses `enforce` until the scope has run report-only, and while its 30-day record shows sessions the shim could not identify (such as a server behind a Docker port) unless `local_mcp_via_shim_acknowledge_readiness = true`.
 
 ## 5. Unvetted local tools
 

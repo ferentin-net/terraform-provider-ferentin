@@ -92,6 +92,9 @@ type EndpointPolicySettingsResourceModel struct {
 	// UseStateForUnknown, no Default, so omitting it keeps what the tenant has.
 	// The upsert keeps any field the request leaves out.
 	HookRuleEnforcement types.String `tfsdk:"hook_rule_enforcement"`
+	// Same shape (platform 0fdeb84c4): enforce by default, report_only the
+	// switch for a false positive.
+	CredentialProtection types.String `tfsdk:"credential_protection"`
 
 	// More server-defaulted, console-editable posture fields, same shape as the
 	// one above: Optional + Computed + UseStateForUnknown, no Default, sent only
@@ -266,6 +269,22 @@ func (r *EndpointPolicySettingsResource) Schema(_ context.Context, _ resource.Sc
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 				Validators:    []validator.String{stringvalidator.OneOf("shadow", "enforce")},
 			},
+			"credential_protection": schema.StringAttribute{
+				MarkdownDescription: "Whether devices deny the shell commands that hand an AI agent a raw " +
+					"credential (`gh auth token`, `security find-generic-password -w`, `aws configure " +
+					"export-credentials`, ...):\n\n" +
+					"* `enforce` — deny them; the platform's default\n" +
+					"* `report_only` — record them as `would_block` and deny none, the switch for a false " +
+					"positive\n\n" +
+					"Omit to keep the current value.\n\n" +
+					"~> Moving a scope to `report_only` is refused with 409 until every active device in it " +
+					"reports an agent build that reads this setting, so no device keeps denying what the " +
+					"console says it only records. A scope already on `report_only` saves normally.",
+				Optional:      true,
+				Computed:      true,
+				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
+				Validators:    []validator.String{stringvalidator.OneOf("enforce", "report_only")},
+			},
 			"unapproved_agent_action": schema.StringAttribute{
 				MarkdownDescription: "What the agent does about a catalogued AI agent found on a device that is " +
 					"not approved: `report_only` (report it) or `block`. Omit to keep the current value " +
@@ -411,7 +430,7 @@ func (r *EndpointPolicySettingsResource) Create(ctx context.Context, req resourc
 	row, err := r.upsert(ctx, tenantID, plan.DeviceGroupID, "", body)
 	if err != nil {
 		addEndpointSettingsWriteError(&resp.Diagnostics, "Failed to write endpoint policy settings", err,
-			body, types.StringNull())
+			body, EndpointPolicySettingsResourceModel{})
 		return
 	}
 	state := endpointSettingsToModel(tenantID, row)
@@ -480,7 +499,7 @@ func (r *EndpointPolicySettingsResource) Update(ctx context.Context, req resourc
 			return
 		}
 		addEndpointSettingsWriteError(&resp.Diagnostics, "Failed to update endpoint policy settings", err,
-			body, state.HookRuleEnforcement)
+			body, state)
 		return
 	}
 	refreshed := endpointSettingsToModel(tenantID, row)
@@ -605,8 +624,9 @@ func (r *EndpointPolicySettingsResource) ImportState(ctx context.Context, req re
 // settingsOwnedAttrs is every posture attribute this resource writes.
 var settingsOwnedAttrs = []string{
 	"mcp_gateway_url", "default_destination_action", "ech_strip_enabled", "doh_block_enabled",
-	"quic_block_enabled", "hook_rule_enforcement", "unapproved_agent_action", "local_mcp_block_enabled",
-	"unnamed_flow_block_enabled", "unnamed_flow_exempt_cidrs", "doh_resolver_hosts", "doh_resolver_ips",
+	"quic_block_enabled", "hook_rule_enforcement", "credential_protection", "unapproved_agent_action",
+	"local_mcp_block_enabled", "unnamed_flow_block_enabled", "unnamed_flow_exempt_cidrs", "doh_resolver_hosts",
+	"doh_resolver_ips",
 }
 
 // settingsSentFields names the attributes body writes.
@@ -623,6 +643,7 @@ func settingsSentFields(body adminapi.EndpointPolicySettingsWrite) []string {
 	add(body.DohBlockEnabled != nil, "doh_block_enabled")
 	add(body.QuicBlockEnabled != nil, "quic_block_enabled")
 	add(body.HookRuleEnforcement != nil, "hook_rule_enforcement")
+	add(body.CredentialProtection != nil, "credential_protection")
 	add(body.UnapprovedAgentAction != nil, "unapproved_agent_action")
 	add(body.LocalMcpBlockEnabled != nil, "local_mcp_block_enabled")
 	add(body.UnnamedFlowBlockEnabled != nil, "unnamed_flow_block_enabled")
@@ -648,6 +669,8 @@ func settingsAttrValue(m EndpointPolicySettingsResourceModel, name string) attr.
 		return m.QuicBlockEnabled
 	case "hook_rule_enforcement":
 		return m.HookRuleEnforcement
+	case "credential_protection":
+		return m.CredentialProtection
 	case "unapproved_agent_action":
 		return m.UnapprovedAgentAction
 	case "local_mcp_block_enabled":
@@ -731,6 +754,10 @@ func (m *EndpointPolicySettingsResourceModel) toWrite(ctx context.Context) (admi
 		h := gen.EndpointPolicySettingsRequestHookRuleEnforcement(m.HookRuleEnforcement.ValueString())
 		body.HookRuleEnforcement = &h
 	}
+	if !m.CredentialProtection.IsNull() && !m.CredentialProtection.IsUnknown() {
+		c := gen.EndpointPolicySettingsRequestCredentialProtection(m.CredentialProtection.ValueString())
+		body.CredentialProtection = &c
+	}
 	setStringPtr(m.UnapprovedAgentAction, &body.UnapprovedAgentAction)
 	setBoolPtr(m.LocalMcpBlockEnabled, &body.LocalMcpBlockEnabled)
 	setBoolPtr(m.UnnamedFlowBlockEnabled, &body.UnnamedFlowBlockEnabled)
@@ -773,6 +800,7 @@ func endpointSettingsToModel(tenantID string, row *adminapi.EndpointPolicySettin
 	m.DohBlockEnabled = boolPtrOrDefault(row.DohBlockEnabled)
 	m.QuicBlockEnabled = boolPtrOrDefault(row.QuicBlockEnabled)
 	m.HookRuleEnforcement = enumPtrToTF(row.HookRuleEnforcement)
+	m.CredentialProtection = enumPtrToTF(row.CredentialProtection)
 	m.UnapprovedAgentAction = strPtrToTF(row.UnapprovedAgentAction)
 	m.LocalMcpBlockEnabled = boolPtrOrDefault(row.LocalMcpBlockEnabled)
 	m.UnnamedFlowBlockEnabled = boolPtrOrDefault(row.UnnamedFlowBlockEnabled)
@@ -801,6 +829,9 @@ func omitUnconfigured(body *adminapi.EndpointPolicySettingsWrite, config Endpoin
 	if config.HookRuleEnforcement.IsNull() {
 		body.HookRuleEnforcement = nil
 	}
+	if config.CredentialProtection.IsNull() {
+		body.CredentialProtection = nil
+	}
 	if config.UnapprovedAgentAction.IsNull() {
 		body.UnapprovedAgentAction = nil
 	}
@@ -821,30 +852,59 @@ func omitUnconfigured(body *adminapi.EndpointPolicySettingsWrite, config Endpoin
 	}
 }
 
-// addEndpointSettingsWriteError gives the one 409 this upsert can produce its own
-// message. addSDKError's conflict text is about a name or slug already in use,
-// which is wrong here: the platform refuses a MOVE to `enforce` with 409 until
-// the scope's fleet can enforce call-time rules.
+// addEndpointSettingsWriteError gives the two 409s this upsert can produce
+// their own messages. addSDKError's conflict text is about a name or slug
+// already in use, which is wrong here: the platform refuses a MOVE to
+// hook_rule_enforcement `enforce`, and a move to credential_protection
+// `report_only`, with 409 until the scope's fleet runs a build that reads it.
 //
-// Only a move qualifies: the request must send `enforce` and the prior value must
-// not already be `enforce` (a row already enforcing saves normally, so a 409 on it
-// is something else). prior is null on Create, where the row may or may not exist.
+// Only a move qualifies: the request must send the value and the prior value
+// must not already be it (a row already there saves normally, so a 409 on it is
+// something else). prior is the zero model on Create, where the row may or may
+// not exist, so every value it sends counts as a move.
 func addEndpointSettingsWriteError(diags *diag.Diagnostics, op string, err error,
-	sent adminapi.EndpointPolicySettingsWrite, prior types.String) {
-	movesToEnforce := sent.HookRuleEnforcement != nil &&
-		string(*sent.HookRuleEnforcement) == "enforce" && prior.ValueString() != "enforce"
-	if errors.Is(err, adminapi.ErrConflict) && movesToEnforce {
-		diags.AddError(
-			fmt.Sprintf("%s — fleet not ready for hook_rule_enforcement = \"enforce\"", op),
-			"The platform refuses to move this scope to `enforce` until every active device in it runs "+
-				"an agent build that enforces call-time MCP rules. Check `hookRuleEnforcementCoverage` "+
-				"on the posture fleet status in the admin console, update or retire the devices it "+
-				"lists, then re-apply. Until then, keep `hook_rule_enforcement = \"shadow\"` to count "+
-				"what the rules would deny.\n\nDetails: "+err.Error(),
-		)
+	sent adminapi.EndpointPolicySettingsWrite, prior EndpointPolicySettingsResourceModel) {
+	if !errors.Is(err, adminapi.ErrConflict) {
+		addSDKError(diags, op, err)
 		return
 	}
-	addSDKError(diags, op, err)
+	movesToEnforce := sent.HookRuleEnforcement != nil &&
+		string(*sent.HookRuleEnforcement) == "enforce" && prior.HookRuleEnforcement.ValueString() != "enforce"
+	movesCredentialsToReportOnly := sent.CredentialProtection != nil &&
+		string(*sent.CredentialProtection) == "report_only" &&
+		prior.CredentialProtection.ValueString() != "report_only"
+	var causes []string
+	if movesToEnforce {
+		causes = append(causes, "hook_rule_enforcement = \"enforce\" needs every active device in the scope "+
+			"to run an agent build that enforces call-time MCP rules. Check `hookRuleEnforcementCoverage` "+
+			"on the posture fleet status in the admin console, update or retire the devices it lists, "+
+			"then re-apply. Until then, keep `hook_rule_enforcement = \"shadow\"` to count what the rules "+
+			"would deny.")
+	}
+	if movesCredentialsToReportOnly {
+		causes = append(causes, "credential_protection = \"report_only\" needs every active device in the "+
+			"scope to report an agent build that reads it; an older build keeps denying the credential "+
+			"commands whatever the console says. Update or retire those devices, then re-apply.")
+	}
+	if len(causes) == 0 {
+		addSDKError(diags, op, err)
+		return
+	}
+	attrs := make([]string, 0, 2)
+	if movesToEnforce {
+		attrs = append(attrs, "hook_rule_enforcement = \"enforce\"")
+	}
+	if movesCredentialsToReportOnly {
+		attrs = append(attrs, "credential_protection = \"report_only\"")
+	}
+	detail := "The platform refuses this move until the scope's fleet can carry it. "
+	if len(causes) > 1 {
+		detail += "This apply makes two such moves; either can be the one refused.\n\n"
+	}
+	diags.AddError(
+		fmt.Sprintf("%s — fleet not ready for %s", op, strings.Join(attrs, " or ")),
+		detail+strings.Join(causes, "\n\n")+"\n\nDetails: "+err.Error(),
+	)
 }
 
 // noZeroPrefix refuses a /0 CIDR in unnamed_flow_exempt_cidrs. The platform

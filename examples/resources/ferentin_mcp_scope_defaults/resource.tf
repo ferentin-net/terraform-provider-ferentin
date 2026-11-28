@@ -47,6 +47,18 @@ resource "ferentin_mcp_scope_defaults" "tenant" {
   # signature. Off by default, which credits no such grant. A deny naming an
   # agent applies whatever this says.
   agent_evidence_floor = "lineage_signature"
+
+  # Rehearse the MCP shim for machine-local HTTP servers (a desktop app's
+  # http://127.0.0.1:<port>/mcp): devices wrap each one in `ferentin-mcp --url`
+  # and record what admission would refuse. Enforcing it is a later apply, after
+  # the scope has run report_only.
+  local_mcp_via_shim      = "on"
+  local_mcp_via_shim_mode = "report_only"
+
+  # Reach the tenant's gateway servers through the shim, which binds each call
+  # to the device. report_only records calls that are not device-bound.
+  remote_mcp_via_shim      = "on"
+  remote_mcp_via_shim_mode = "report_only"
 }
 
 # Contractors: enforce. Tool vetting follows the tenant default's.

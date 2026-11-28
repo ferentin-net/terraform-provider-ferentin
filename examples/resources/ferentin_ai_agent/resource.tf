@@ -12,6 +12,11 @@ resource "ferentin_ai_agent" "claude_desktop" {
   jwks_uri                   = "https://agents.example.com/.well-known/jwks.json"
   access_token_lifetime      = 900
 
+  # Treat every MCP grant of this client as running on a managed device, so
+  # the device-bound MCP shim and device targets apply to it. Unset, the
+  # platform decides per redirect URI.
+  mcp_client_locality = "device"
+
   active = true
 }
 

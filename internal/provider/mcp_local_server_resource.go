@@ -2,8 +2,10 @@ package provider
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
@@ -11,6 +13,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework-validators/listvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
@@ -58,6 +61,8 @@ type MCPLocalServerResourceModel struct {
 	Approvable            types.Bool   `tfsdk:"approvable"`
 	ApprovalRefused       types.Bool   `tfsdk:"approval_refused"`
 	ApprovalRefusedReason types.String `tfsdk:"approval_refused_reason"`
+	VersionPin            types.String `tfsdk:"version_pin"`
+	UnpinnedPackages      types.List   `tfsdk:"unpinned_packages"`
 
 	Version           types.Int64  `tfsdk:"version"`
 	ManagedBy         types.String `tfsdk:"managed_by"`
@@ -225,6 +230,22 @@ func (r *MCPLocalServerResource) Schema(_ context.Context, _ resource.SchemaRequ
 				Computed: true,
 			},
 			"approval_refused_reason": schema.StringAttribute{Computed: true},
+			"version_pin": schema.StringAttribute{
+				MarkdownDescription: "`pinned` when approving the server releases only the version of each " +
+					"package its key names, so a later release is a new review; `unpinned` when it releases " +
+					"every version, including ones published after the review (see `unpinned_packages`). Null " +
+					"when the server runs no registry package (a binary, a script, a remote URL).\n\n" +
+					"~> When the tenant sets `local_require_version_pin` (`ferentin_mcp_governance_settings`), " +
+					"approving an `unpinned` server is refused with 409 `VERSION_PIN_REQUIRED` and " +
+					"`approval_refused` reads `true`. Name a version in the template (`npx -y @scope/pkg@1.2.3`) " +
+					"instead.",
+				Computed: true,
+			},
+			"unpinned_packages": schema.ListAttribute{
+				MarkdownDescription: "The packages an approval of this server releases at every version. Empty " +
+					"unless `version_pin` is `unpinned`.",
+				Computed: true, ElementType: types.StringType,
+			},
 
 			"version": schema.Int64Attribute{
 				MarkdownDescription: "Optimistic-concurrency version, sent as `If-Match` on update and delete " +
@@ -363,6 +384,9 @@ func (r *MCPLocalServerResource) Create(ctx context.Context, req resource.Create
 		})
 	}
 	if err != nil {
+		if addVersionPinRequired(&resp.Diagnostics, "Failed to create local MCP server", err) {
+			return
+		}
 		if errors.Is(err, adminapi.ErrConflict) {
 			resp.Diagnostics.AddError("This local MCP server is already registered",
 				"The tenant already has a server for this template or catalog entry. Import it instead "+
@@ -379,7 +403,9 @@ func (r *MCPLocalServerResource) Create(ctx context.Context, req resource.Create
 	if want := plan.Status.ValueString(); !plan.Status.IsUnknown() && want != "" && want != derefEnum(got.Status) {
 		got, err = r.setStatus(ctx, tenantID, got, want, reason)
 		if err != nil {
-			addSDKError(&resp.Diagnostics, "Created the local MCP server, but failed to set its status", err)
+			if !addVersionPinRequired(&resp.Diagnostics, "Created the local MCP server, but failed to set its status", err) {
+				addSDKError(&resp.Diagnostics, "Created the local MCP server, but failed to set its status", err)
+			}
 			// Record the server anyway, so the next apply retries the status
 			// instead of declaring it again.
 		}
@@ -442,7 +468,9 @@ func (r *MCPLocalServerResource) Update(ctx context.Context, req resource.Update
 		var err error
 		got, err = r.setStatus(ctx, tenantID, &adminapi.MCPLocalServer{Id: &serverID, Version: v}, want, reason)
 		if err != nil {
-			addSDKError(&resp.Diagnostics, "Failed to update local MCP server status", err)
+			if !addVersionPinRequired(&resp.Diagnostics, "Failed to update local MCP server status", err) {
+				addSDKError(&resp.Diagnostics, "Failed to update local MCP server status", err)
+			}
 			return
 		}
 	}
@@ -528,6 +556,11 @@ func localServerToModel(tenantID string, s *adminapi.MCPLocalServer) MCPLocalSer
 	m.Approvable = types.BoolValue(s.Approvable == nil || *s.Approvable)
 	m.ApprovalRefused = types.BoolValue(s.ApprovalRefused != nil && *s.ApprovalRefused)
 	m.ApprovalRefusedReason = enumPtrToTF(s.ApprovalRefusedReason)
+	m.VersionPin = enumPtrToTF(s.VersionPin)
+	m.UnpinnedPackages = stringSliceToList(s.UnpinnedPackages)
+	if m.UnpinnedPackages.IsNull() {
+		m.UnpinnedPackages = types.ListValueMust(types.StringType, []attr.Value{})
+	}
 	m.Version = int64PtrToTF(s.Version)
 	m.ManagedBy = enumPtrToTF(s.ManagedBy)
 	m.ManagedByClientID = strPtrToTF(s.ManagedByClientId)
@@ -632,4 +665,37 @@ func (argvTemplateUsable) ValidateList(ctx context.Context, req validator.ListRe
 	resp.Diagnostics.AddAttributeError(req.Path, "argv_template names too little",
 		"At least two tokens must be literal: a template like [\"node\", \"*\"] would approve every node "+
 			"server on the fleet. Spell out more of the command line.")
+}
+
+// versionPinRequiredCode is the platform's error code when the tenant requires
+// a version pin (local_require_version_pin) and approving would release every
+// version of a package the server runs (ferentin-platform#3475).
+const versionPinRequiredCode = "VERSION_PIN_REQUIRED"
+
+// addVersionPinRequired reports that refusal with its remedy and returns true,
+// or returns false for any other error.
+func addVersionPinRequired(diags *diag.Diagnostics, op string, err error) bool {
+	var he *adminapi.HTTPError
+	if err == nil || !errors.As(err, &he) || he.Status != http.StatusConflict ||
+		!strings.Contains(strings.ToUpper(he.Body), versionPinRequiredCode) {
+		return false
+	}
+	var body struct {
+		Error struct {
+			Parameters struct {
+				UnpinnedPackages []string `json:"unpinned_packages"`
+			} `json:"parameters"`
+		} `json:"error"`
+	}
+	_ = json.Unmarshal([]byte(he.Body), &body)
+	named := ""
+	if pkgs := body.Error.Parameters.UnpinnedPackages; len(pkgs) > 0 {
+		named = " (" + strings.Join(pkgs, ", ") + ")"
+	}
+	diags.AddError(fmt.Sprintf("%s — a version pin is required", op),
+		"The tenant requires every local MCP approval to name one version of each package it runs "+
+			"(local_require_version_pin on ferentin_mcp_governance_settings), and approving this server "+
+			"would release every version of a package"+named+". Name the version in argv_template, for "+
+			"example `npx -y @scope/pkg@1.2.3`, or approve a pinned server instead.\n\nDetails: "+err.Error())
+	return true
 }

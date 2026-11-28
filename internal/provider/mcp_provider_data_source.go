@@ -21,11 +21,13 @@ type MCPProviderDataSource struct {
 }
 
 type MCPProviderDataSourceModel struct {
-	ID          types.String `tfsdk:"id"`
-	ProviderID  types.String `tfsdk:"provider_id"`
-	Slug        types.String `tfsdk:"slug"`
-	DisplayName types.String `tfsdk:"display_name"`
-	Description types.String `tfsdk:"description"`
+	ID           types.String `tfsdk:"id"`
+	ProviderID   types.String `tfsdk:"provider_id"`
+	Slug         types.String `tfsdk:"slug"`
+	DisplayName  types.String `tfsdk:"display_name"`
+	Description  types.String `tfsdk:"description"`
+	ProviderType types.String `tfsdk:"provider_type"`
+	LocalURL     types.String `tfsdk:"local_url"`
 }
 
 func NewMCPProviderDataSource() datasource.DataSource { return &MCPProviderDataSource{} }
@@ -77,6 +79,19 @@ func (d *MCPProviderDataSource) Schema(_ context.Context, _ datasource.SchemaReq
 				MarkdownDescription: "Catalog description.",
 				Computed:            true,
 			},
+			"provider_type": schema.StringAttribute{
+				MarkdownDescription: "How the provider runs: `REMOTE_HTTP` (a remote server the gateway proxies), `SYSTEM` (first-party), " +
+					"`LOCAL_STDIO` (a subprocess on a developer machine) or `LOCAL_HTTP` (a server inside a desktop app on a " +
+					"developer's Mac, on loopback HTTP, such as Keynote). The platform never dials the two local types, so " +
+					"they are governed on the device, not bound to a `ferentin_mcp_server`.",
+				Computed: true,
+			},
+			"local_url": schema.StringAttribute{
+				MarkdownDescription: "`LOCAL_HTTP` only: the loopback URL the server listens on inside its app " +
+					"(for example `http://127.0.0.1:8866/mcp`), for adding it to an MCP client on the same Mac. " +
+					"Null on every other type.",
+				Computed: true,
+			},
 		},
 	}
 }
@@ -106,5 +121,7 @@ func (d *MCPProviderDataSource) Read(ctx context.Context, req datasource.ReadReq
 	data.Slug = strPtrToTF(prov.McpSlug)
 	data.DisplayName = strPtrToTF(prov.DisplayName)
 	data.Description = strPtrToTF(prov.Description)
+	data.ProviderType = enumPtrToTF(prov.ProviderType)
+	data.LocalURL = strPtrToTF(prov.LocalUrl)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &data)...)
 }
