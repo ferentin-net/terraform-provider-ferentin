@@ -46,7 +46,7 @@ resource "ferentin_device_group" "contractors" {
 resource "ferentin_device_group" "engineering" {
   name        = "engineering"
   description = "Engineering laptops enrolled via Jamf"
-  source      = "mdm"
+  source      = "jamf_smart_group"
 
   # Identifier for this group in the upstream system (Jamf smart-group id here).
   # Also immutable.
@@ -64,8 +64,8 @@ resource "ferentin_device_group" "engineering" {
 ### Optional
 
 - `description` (String)
-- `external_id` (String) Identifier for this group in the upstream system (SCIM group id, Jamf smart-group id, …). **Immutable** for the same reason as `source`.
-- `source` (String) Where the group came from (e.g. `manual`, `scim`, `mdm`). **Immutable** — the platform's update DTO does not accept it, so changing this forces replacement.
+- `external_id` (String) Identifier for this group in the upstream system: the Jamf smart-group id when `source` is `jamf_smart_group`. **Immutable** for the same reason as `source`.
+- `source` (String) Where the group came from: `manual` (the default), or `jamf_smart_group` for a group that mirrors a Jamf smart group, whose id goes in `external_id`. **Immutable** — the platform's update DTO does not accept it, so changing this forces replacement.
 - `tenant_id` (String)
 
 ### Read-Only

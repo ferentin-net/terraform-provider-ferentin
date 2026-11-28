@@ -35,7 +35,11 @@ resource "ferentin_mcp_provider" "internal_search" {
   icon         = "search"
   owner        = "platform-team"
   contact      = "platform@example.com"
-  default_url  = "https://search.internal.example.com/mcp"
+
+  # No default_url: the upstream is internal, and a provider's default URL must
+  # be a public endpoint the Ferentin cloud can reach (the platform resolves it
+  # and refuses a private address). The private URL goes on an edge-routed
+  # ferentin_mcp_server bound to this provider instead.
 
   # `http` IS Streamable HTTP, and is the recommended transport — `sse` is the
   # legacy variant, `stdio` a local subprocess. The value is NOT spelled
@@ -63,7 +67,7 @@ resource "ferentin_mcp_provider" "internal_search" {
 - `allow_endpoint_override` (Boolean) When true, downstream `mcp_server` instances may override the catalog endpoint URL. Default `false`.
 - `category` (String)
 - `contact` (String)
-- `default_url` (String)
+- `default_url` (String) The URL a server bound to this provider dials when it sets no endpoint of its own. It must be a public endpoint the Ferentin cloud can reach: the platform resolves the host when the value changes, and refuses a private or internal address or a name that does not resolve. Leave it unset for an internal upstream and put the private URL on an `edge_routed` `ferentin_mcp_server` instead.
 - `description` (String)
 - `enabled_scopes` (List of String)
 - `icon` (String)

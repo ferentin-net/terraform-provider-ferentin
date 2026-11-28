@@ -7,11 +7,13 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/ferentin-net/ferentin-cli-app/pkg/adminapi"
@@ -127,18 +129,23 @@ func (r *DeviceGroupResource) Schema(_ context.Context, _ resource.SchemaRequest
 				Optional: true, Computed: true,
 			},
 			"source": schema.StringAttribute{
-				MarkdownDescription: "Where the group came from (e.g. `manual`, `scim`, `mdm`). " +
-					"**Immutable** — the platform's update DTO does not accept it, so changing " +
-					"this forces replacement.",
+				MarkdownDescription: "Where the group came from: `manual` (the default), or " +
+					"`jamf_smart_group` for a group that mirrors a Jamf smart group, whose id goes in " +
+					"`external_id`. **Immutable** — the platform's update DTO does not accept it, so " +
+					"changing this forces replacement.",
 				Optional: true, Computed: true,
+				Validators: []validator.String{
+					stringvalidator.OneOf("manual", "jamf_smart_group"),
+				},
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.UseStateForUnknown(),
 					stringplanmodifier.RequiresReplace(),
 				},
 			},
 			"external_id": schema.StringAttribute{
-				MarkdownDescription: "Identifier for this group in the upstream system (SCIM group id, " +
-					"Jamf smart-group id, …). **Immutable** for the same reason as `source`.",
+				MarkdownDescription: "Identifier for this group in the upstream system: the Jamf " +
+					"smart-group id when `source` is `jamf_smart_group`. **Immutable** for the same " +
+					"reason as `source`.",
 				Optional: true, Computed: true,
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.UseStateForUnknown(),

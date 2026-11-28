@@ -4,6 +4,7 @@ page_title: "ferentin_mcp_server_from_card Resource - Ferentin"
 subcategory: ""
 description: |-
   Stamps out a tenant-scoped MCP provider + server instance from an MCP-spec server-card.json in a single resource. Wraps the platform's POST /admin/tenants/{tenantId}/mcp-providers/import-server-card endpoint — the platform handles slug / transport / auth-mode mapping, EdgeSite-routed promotion for private endpoints, and idempotent re-import (checksum-matched re-uploads return action="unchanged" with no writes). The resource owns BOTH the catalog entry and the binding as one lifecycle unit; destroy removes both.
+  ~> The platform keys a card on its slug (the last segment of the card's name), and importing a card whose slug the tenant already has merges it into that provider. Create therefore refuses a card whose slug an existing tenant provider has, rather than take over (and later destroy) a pair it did not create; terraform import that pair instead. Changing the card's name to a new slug replaces the resource.
   Replaces the jsondecode + transport-lookup HCL pattern that the examples/mcp-server-from-card/ example demonstrates. Use the standalone ferentin_mcp_provider + ferentin_mcp_server resources when you need overrides the card can't express (custom slug, different transport, multiple instances per provider).
   Import
   Existing card-imported pairs are imported using <tenant_id>/<provider_id>/<server_id>:
@@ -14,6 +15,8 @@ description: |-
 # ferentin_mcp_server_from_card (Resource)
 
 Stamps out a tenant-scoped MCP provider + server instance from an MCP-spec server-card.json in a single resource. Wraps the platform's `POST /admin/tenants/{tenantId}/mcp-providers/import-server-card` endpoint — the platform handles slug / transport / auth-mode mapping, EdgeSite-routed promotion for private endpoints, and idempotent re-import (checksum-matched re-uploads return `action="unchanged"` with no writes). The resource owns BOTH the catalog entry and the binding as one lifecycle unit; destroy removes both.
+
+~> The platform keys a card on its slug (the last segment of the card's `name`), and importing a card whose slug the tenant already has merges it into that provider. Create therefore refuses a card whose slug an existing tenant provider has, rather than take over (and later destroy) a pair it did not create; `terraform import` that pair instead. Changing the card's `name` to a new slug replaces the resource.
 
 Replaces the jsondecode + transport-lookup HCL pattern that the `examples/mcp-server-from-card/` example demonstrates. Use the standalone `ferentin_mcp_provider` + `ferentin_mcp_server` resources when you need overrides the card can't express (custom slug, different transport, multiple instances per provider).
 
@@ -32,17 +35,16 @@ terraform import ferentin_mcp_server_from_card.example <tenant_id>/<provider_id>
 # MCP-spec server-card.json in a single resource. The platform owns the
 # slug / transport / auth-mode mapping; the resource owns BOTH halves of
 # the imported pair as one lifecycle unit (destroy drops both).
+#
+# A card's slug (the last segment of its `name`) is the provider's identity,
+# so one card backs one resource. Create refuses a card whose slug the tenant
+# already has; `terraform import` that pair instead. The minimal form is just
+# `card_json`, for a card whose remote URL is public.
 
-# Minimal — just the card. The provider+instance land with platform
-# defaults; client_facing_url is exported as a computed output.
-resource "ferentin_mcp_server_from_card" "threat_intel" {
-  card_json = file("${path.module}/server-card.json")
-}
-
-# Common case — bind to an edge site (required when the card's remote
-# URL is HTTP, .local/.internal, or unresolvable), set the bearer token
-# the upstream MCP expects, and override the platform's default instance
-# name.
+# Bind to an edge site (required when the card's remote URL is HTTP,
+# .local/.internal, or unresolvable, as this card's is), set the bearer
+# token the upstream MCP expects, and override the platform's default
+# instance name.
 resource "ferentin_mcp_server_from_card" "threat_intel_edge" {
   card_json     = file("${path.module}/server-card.json")
   edge_site_id  = ferentin_edge_site.local_dev.site_id
@@ -87,7 +89,7 @@ output "client_facing_url" {
 
 ### Required
 
-- `card_json` (String) Raw MCP-spec server-card.json content. Pass via `file("${path.module}/server-card.json")` for the canonical workflow. The platform parses this server-side; the body bytes are also what the import checksum is computed over, so a no-op refresh of the same card returns `action="unchanged"` cheaply.
+- `card_json` (String) Raw MCP-spec server-card.json content. Pass via `file("${path.module}/server-card.json")` for the canonical workflow. The platform parses this server-side; the body bytes are also what the import checksum is computed over, so a no-op refresh of the same card returns `action="unchanged"` cheaply. A card whose `name` gives a different slug replaces the resource.
 
 ### Optional
 
@@ -105,7 +107,7 @@ output "client_facing_url" {
 - `display_name` (String) Display name pulled from the card's `title`.
 - `endpoint` (String) Upstream endpoint URL pulled from the card's `remotes[0].url`.
 - `id` (String) The ID of this resource.
-- `import_action` (String) What the last create / re-import did: `created` on first import, `refreshed` when tools/prompts/resources changed, or `unchanged` when the platform's checksum matched the prior upload and no writes happened. Useful as a CI signal — pair with `import_unchanged` for a boolean.
+- `import_action` (String) What the last create / re-import did: `created` on create (the only value a create accepts), `refreshed` when tools/prompts/resources changed, or `unchanged` when the platform's checksum matched the prior upload and no writes happened. Useful as a CI signal — pair with `import_unchanged` for a boolean.
 - `import_unchanged` (Boolean) True iff the last import was a checksum-matched no-op (equivalent to `import_action == "unchanged"`).
 - `provider_id` (String) Server-generated UUID for the tenant-custom MCP provider catalog entry.
 - `server_id` (String) Server-generated UUID for the provider instance binding.

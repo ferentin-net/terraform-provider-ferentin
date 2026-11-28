@@ -2,17 +2,16 @@
 # MCP-spec server-card.json in a single resource. The platform owns the
 # slug / transport / auth-mode mapping; the resource owns BOTH halves of
 # the imported pair as one lifecycle unit (destroy drops both).
+#
+# A card's slug (the last segment of its `name`) is the provider's identity,
+# so one card backs one resource. Create refuses a card whose slug the tenant
+# already has; `terraform import` that pair instead. The minimal form is just
+# `card_json`, for a card whose remote URL is public.
 
-# Minimal — just the card. The provider+instance land with platform
-# defaults; client_facing_url is exported as a computed output.
-resource "ferentin_mcp_server_from_card" "threat_intel" {
-  card_json = file("${path.module}/server-card.json")
-}
-
-# Common case — bind to an edge site (required when the card's remote
-# URL is HTTP, .local/.internal, or unresolvable), set the bearer token
-# the upstream MCP expects, and override the platform's default instance
-# name.
+# Bind to an edge site (required when the card's remote URL is HTTP,
+# .local/.internal, or unresolvable, as this card's is), set the bearer
+# token the upstream MCP expects, and override the platform's default
+# instance name.
 resource "ferentin_mcp_server_from_card" "threat_intel_edge" {
   card_json     = file("${path.module}/server-card.json")
   edge_site_id  = ferentin_edge_site.local_dev.site_id
