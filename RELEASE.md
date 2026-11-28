@@ -7,7 +7,8 @@ creates a GitHub release that the Terraform registry ingests.
 
 ## One-time setup (registry publishing)
 
-1. Generate a GPG key for the provider (RSA 4096):
+1. Generate a GPG key for the provider. Choose **RSA and RSA, 4096 bits**
+   (the registry does not accept ECC keys), and set a passphrase:
 
    ```sh
    gpg --full-generate-key
@@ -19,10 +20,23 @@ creates a GitHub release that the Terraform registry ingests.
    - `GPG_PRIVATE_KEY` — full contents of `private.asc`
    - `PASSPHRASE` — the GPG key passphrase
 
-3. Upload the **public key** to the Terraform registry (`Users → API tokens`).
+   Then delete `private.asc`, and keep the key itself in the team's secret store.
 
-4. Set up the registry listing under the `ferentin-net` namespace and point it
-   at this repo. The registry watches GitHub release events for new versions.
+3. Sign in to [registry.terraform.io](https://registry.terraform.io) with
+   GitHub and authorize the `ferentin-net` organization. If the org restricts
+   OAuth apps, an org owner approves the Terraform Registry app under
+   `Org settings → Third-party access`.
+
+4. Upload the **public key** at `User Settings → Signing Keys`: choose the
+   `ferentin-net` namespace and paste the contents of `public.asc`.
+
+5. Replace the "published with the first signed release" placeholder in
+   [`SECURITY.md`](SECURITY.md#verifying-a-release) with the key's fingerprint.
+
+6. Cut the first release (below). Once its GitHub release is up, go to
+   `Publish → Provider` on the registry and select this repo. The registry
+   ingests the existing release and installs a webhook, so every later tag
+   is picked up automatically.
 
 ## Cutting a release
 

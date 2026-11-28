@@ -2,7 +2,7 @@
 
 Terraform provider for the [Ferentin](https://ferentin.net) AI authorization platform. Declaratively manage tenant resources: edge sites, LLM / MCP / OTEL policies, MCP servers, data protection policies, AI-agent OIDC clients, workload identity, endpoint policy for managed devices (device groups, destination rules, MCP policies and routes, tool call rules, posture), and the related catalogs.
 
-**Status:** `v0.1.0` candidate. Covers 19 resources + 17 data sources. See [CHANGELOG.md](CHANGELOG.md).
+**Status:** `v0.1.0`, the first release, published to the [Terraform registry](https://registry.terraform.io/providers/ferentin-net/ferentin/latest) as `ferentin-net/ferentin`. Covers 23 resources + 20 data sources. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Quick start
 
@@ -57,6 +57,7 @@ Full provider attribute reference at [`docs/index.md`](docs/index.md).
 | `ferentin_mcp_policy` | Allow/deny ABAC governance for remote MCP servers through the gateway and local ones on managed devices: tools, toolsets, device targets, `report_only` rehearsal, rate limits. |
 | `ferentin_mcp_route` | Send an MCP server a managed device starts through Ferentin: rewritten to the gateway, or wrapped in `ferentin-mcp`. |
 | `ferentin_mcp_scope_defaults` | What a local MCP server or tool meets when no MCP policy applies: server approval, unattributed agents, tool vetting. Tenant default or per device group. |
+| `ferentin_mcp_governance_settings` | What MCP tool-call checks do when they cannot decide (fail open or closed), and whether local MCP approvals must pin a package version. One per tenant. |
 | `ferentin_data_protection_policy` | DLP governance — detector/profile selection, redact / tokenize / block effects — on LLM, MCP and A2A traffic, and on enrolled endpoints (tool input, prompts, tool output). |
 | `ferentin_otel_sink` | Telemetry destination (Datadog, Honeycomb, OTLP). |
 | `ferentin_otel_policy` | Signals → sinks routing. |
@@ -86,6 +87,8 @@ Full provider attribute reference at [`docs/index.md`](docs/index.md).
 | `ferentin_endpoint_policy_settings_scopes` | Every endpoint posture row: the tenant default, then each group override. |
 | `ferentin_endpoint_agent_approvals` | Every AI-agent decision, with `import_id` and `managed_by`. |
 | `ferentin_mcp_local_servers` | Every local MCP server, declared or reported by a device, with `import_id` and `managed_by`. |
+| `ferentin_mcp_policies` / `ferentin_mcp_routes` | Every MCP policy (remote and local, by priority) or MCP route, with `import_id` and `managed_by`. |
+| `ferentin_mcp_scope_defaults_scopes` | Every scope with MCP scope defaults of its own: the tenant default, then each group override. |
 
 ## Environment variables
 

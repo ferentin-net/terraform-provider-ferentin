@@ -7,6 +7,15 @@ the provider adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-11-28
+
+First public release, published to the Terraform registry as
+`ferentin-net/ferentin`. It covers 23 resources and 20 data sources, listed in
+the [README](README.md#resources--data-sources).
+
+The entries below record what changed while the provider was in development.
+The breaking changes apply only to configs written against pre-release builds.
+
 ### BREAKING CHANGES
 - **One MCP policy for remote and local MCP servers.** The platform's MCP
   policy now governs local servers started on managed devices as well as
@@ -1022,36 +1031,6 @@ the provider adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   attributes through state on every plan refresh — secrets are sent only
   when the user bumps the corresponding `*_wo_version` companion, matching
   the documented rotation contract.
-
-## [0.1.0] - 2026-04-XX (planned)
-
-Initial public release covering the v1 entity surface:
-
-### Resources
-- `ferentin_edge_site` — logical region/datacenter for service-edge.
-- `ferentin_llm_provider_instance` — tenant binding for an LLM provider.
-- `ferentin_llm_policy` — ABAC governance for LLM traffic.
-- `ferentin_mcp_provider` — tenant-custom MCP provider definition.
-- `ferentin_mcp_server` — tenant binding of an MCP provider.
-- `ferentin_mcp_policy` — ABAC governance for MCP traffic (allow/deny on
-  tools/toolsets, optional rate limits).
-- `ferentin_otel_sink` — tenant telemetry destination.
-- `ferentin_otel_policy` — selects signals → sinks routing.
-- `ferentin_ai_agent` — AI-agent OIDC client (macro-only scope allowlist).
-
-### Data sources
-- `ferentin_llm_provider` — global LLM provider catalog lookup.
-- `ferentin_mcp_provider` — single global MCP provider catalog entry.
-- `ferentin_mcp_providers` — global MCP provider catalog (list).
-- `ferentin_mcp_server_card` — community MCP server-card catalog.
-- `ferentin_otel_sink_provider` — global OTEL sink catalog entry.
-
-### SDK
-- Bundled `github.com/ferentin-net/ferentin-cli-app/pkg/adminapi` SDK with
-  per-entity sub-clients, transport-level retry, RFC 9745 rate-limit
-  observability, `Idempotency-Key` (platform #650) and `If-Match` /
-  optimistic-concurrency (platform #649) support, and `managed_by`
-  provenance propagation (platform #651).
 
 [Unreleased]: https://github.com/ferentin-net/terraform-provider-ferentin/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/ferentin-net/terraform-provider-ferentin/releases/tag/v0.1.0
