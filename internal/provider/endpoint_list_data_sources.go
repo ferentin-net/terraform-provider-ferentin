@@ -102,7 +102,7 @@ func (d *DeviceGroupsDataSource) Schema(_ context.Context, _ datasource.SchemaRe
 					"import_id":   schema.StringAttribute{Computed: true, MarkdownDescription: "`<tenant_id>/<group_id>`, for an `import` block."},
 					"name":        schema.StringAttribute{Computed: true},
 					"description": schema.StringAttribute{Computed: true},
-					"source":      schema.StringAttribute{Computed: true, MarkdownDescription: "`manual`, `scim`, `mdm`, … Immutable on the resource."},
+					"source":      schema.StringAttribute{Computed: true, MarkdownDescription: "`manual` or `jamf_smart_group`. Immutable on the resource."},
 					"external_id": schema.StringAttribute{Computed: true, MarkdownDescription: "Identifier in the upstream system. Immutable on the resource."},
 				})},
 			},

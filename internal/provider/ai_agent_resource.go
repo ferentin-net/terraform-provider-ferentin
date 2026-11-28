@@ -169,7 +169,13 @@ func (r *AIAgentResource) Schema(_ context.Context, _ resource.SchemaRequest, re
 				Optional: true, Computed: true,
 				ElementType: types.StringType,
 			},
-			"jwks_uri":              schema.StringAttribute{Optional: true, Computed: true},
+			"jwks_uri": schema.StringAttribute{
+				Optional: true, Computed: true,
+				MarkdownDescription: "Where the platform fetches this client's public keys, for " +
+					"`private_key_jwt`. It must be a public `https` URL the Ferentin cloud can reach: " +
+					"the platform resolves the host on write and refuses a private or internal address " +
+					"or a name that does not resolve.",
+			},
 			"redirect_uris":         schema.ListAttribute{Optional: true, Computed: true, ElementType: types.StringType},
 			"access_token_lifetime": schema.Int64Attribute{Optional: true, Computed: true},
 			"role_id":               schema.StringAttribute{Optional: true, Computed: true, MarkdownDescription: "Bound IaC/agent role UUID."},

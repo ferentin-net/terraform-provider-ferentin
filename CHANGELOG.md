@@ -412,6 +412,44 @@ The breaking changes apply only to configs written against pre-release builds.
   that can never authenticate anything.
 
 ### Fixed
+- **`ferentin_mcp_server_from_card` no longer takes over a provider it did
+  not create.** The platform keys a card import on the card's slug (the last
+  segment of its `name`) and merges a card whose slug the tenant already has
+  into that provider and its server. Create took the merged pair into state,
+  so the next destroy deleted a provider and server created elsewhere, such
+  as in the console. Create now looks the slug up first and refuses with the
+  `terraform import` id, writing nothing. If another writer imports the same
+  slug in between, Create refuses on the import's result and saves no state.
+  An update whose re-import lands on another provider is refused. A
+  `card_json` whose `name` gives a new slug now replaces the resource,
+  instead of re-importing onto a different provider and leaving the old pair
+  behind.
+- **`ferentin_device_group` refuses a `source` the platform rejects, at
+  plan.** The platform accepts `manual` and `jamf_smart_group` only; the docs
+  suggested `scim` and `mdm`, which failed at apply with a bare 400. The
+  `ferentin_device_groups` data source documents the same two values.
+- **Examples work against the live platform.** Each one was planned, and the
+  ones that create only inert objects were applied and destroyed against a
+  development deployment. Fixed:
+  - `ferentin_device_group`, `complete` and `endpoint-fleet`: `source = "mdm"`
+    became `jamf_smart_group`.
+  - `ferentin_otel_sink` and `ferentin_otel_sink_provider` looked up an
+    `otlp` catalog slug that does not exist; they use `honeycomb`, and a
+    generic collector sink leaves `provider_slug` unset.
+  - `ferentin_edge_site` declared `prod-us-east-1a` twice, so the file could
+    never apply.
+  - The three `server-card.json` files had a description over the MCP
+    schema's 100-character limit, which the import refuses.
+  - `ferentin_mcp_server_from_card` declared two resources for one card; it
+    now declares one.
+  - `ferentin_mcp_provider` set an internal `default_url`, which the platform
+    refuses. The example leaves it unset, and the attribute's docs say a
+    default URL must be a public endpoint that resolves, with a private
+    upstream going on an `edge_routed` `ferentin_mcp_server`.
+    `ferentin_ai_agent`'s `jwks_uri` docs give the same rule.
+  - The `ferentin_mcp_provider` data source looked up a truncated
+    placeholder id; it now finds the id by slug through
+    `ferentin_mcp_providers`.
 - **`ferentin_mcp_policy` accepts a `deny` with `targets` that lists tools.**
   A deny refuses only the tools it names, on device targets too
   (ferentin-net/ferentin-platform#3259), so the plan-time check that refused

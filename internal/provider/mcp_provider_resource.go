@@ -116,7 +116,14 @@ func (r *MCPProviderResource) Schema(_ context.Context, _ resource.SchemaRequest
 			"icon":         schema.StringAttribute{Optional: true, Computed: true},
 			"owner":        schema.StringAttribute{Optional: true, Computed: true},
 			"contact":      schema.StringAttribute{Optional: true, Computed: true},
-			"default_url":  schema.StringAttribute{Optional: true, Computed: true},
+			"default_url": schema.StringAttribute{
+				Optional: true, Computed: true,
+				MarkdownDescription: "The URL a server bound to this provider dials when it sets no endpoint " +
+					"of its own. It must be a public endpoint the Ferentin cloud can reach: the platform " +
+					"resolves the host when the value changes, and refuses a private or internal address " +
+					"or a name that does not resolve. Leave it unset for an internal upstream and put the " +
+					"private URL on an `edge_routed` `ferentin_mcp_server` instead.",
+			},
 			"transport": schema.StringAttribute{
 				Optional: true, Computed: true,
 				MarkdownDescription: "Transport. Allowed: `http`, `sse`, `stdio`.\n\n" +

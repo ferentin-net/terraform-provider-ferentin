@@ -203,7 +203,7 @@ resource "ferentin_ai_agent" "claude_assistant" {
 resource "ferentin_device_group" "engineering" {
   name        = "engineering"
   description = "Engineering laptops enrolled via MDM"
-  source      = "mdm"
+  source      = "jamf_smart_group"
   external_id = "jamf-smart-group-42"
 }
 

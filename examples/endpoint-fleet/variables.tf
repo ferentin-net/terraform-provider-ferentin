@@ -35,10 +35,10 @@ variable "enforcement_stage" {
 variable "device_groups" {
   type = map(object({
     description = optional(string)
-    # Where the group came from: manual, scim, mdm, … Immutable — changing it
+    # Where the group came from: manual or jamf_smart_group. Immutable — changing it
     # replaces the group, which re-scopes every rule targeting it.
     source = optional(string, "manual")
-    # Identifier in the upstream system (SCIM group id, Jamf smart-group id).
+    # Identifier in the upstream system: the Jamf smart-group id.
     # Immutable for the same reason.
     external_id = optional(string)
   }))
@@ -55,7 +55,7 @@ variable "device_groups" {
   default = {
     engineering = {
       description = "Engineering laptops enrolled via MDM"
-      source      = "mdm"
+      source      = "jamf_smart_group"
       external_id = "jamf-smart-group-42"
     }
     contractors = {

@@ -8,6 +8,8 @@ resource "ferentin_ai_agent" "claude_desktop" {
 
   scopes = ["llm", "mcp", "summarizer"]
 
+  # The platform fetches the client's public keys from jwks_uri, so it must be
+  # a public https URL that resolves; a private or internal address is refused.
   token_endpoint_auth_method = "private_key_jwt"
   jwks_uri                   = "https://agents.example.com/.well-known/jwks.json"
   access_token_lifetime      = 900

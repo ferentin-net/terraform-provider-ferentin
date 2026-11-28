@@ -16,9 +16,9 @@ resource "ferentin_edge_site" "us_east" {
 # Multiple edge sites via for_each. Adding a new region is a one-line diff.
 locals {
   edge_sites = {
-    "prod-us-east-1a" = {
-      site_name   = "US East 1A"
-      description = "Primary US edge"
+    "prod-us-west-2a" = {
+      site_name   = "US West 2A"
+      description = "Secondary US edge"
     }
     "prod-eu-west-1a" = {
       site_name   = "EU West 1A"
