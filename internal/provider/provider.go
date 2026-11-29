@@ -548,6 +548,7 @@ func (p *FerentinProvider) Resources(_ context.Context) []func() resource.Resour
 		NewMCPRouteResource,
 		NewOtelSinkResource,
 		NewOtelPolicyResource,
+		NewUsagePolicyResource,
 		NewAIAgentResource,
 		NewWorkloadOAuthClientResource,
 		NewWorkloadIdentityProviderResource,

@@ -7,6 +7,18 @@ the provider adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Added
+- **`ferentin_usage_policy`**: limits on tokens, dollars and one MCP server's
+  units, per minute, day or month (ferentin-net/ferentin-platform#3497,
+  #3501), the platform's usage policies (formerly token quota policies). Sets
+  scope, criteria, the action on a limit (`ENFORCE` or `MONITOR`), which
+  spend dollar limits count (`cost_traffic`), the monthly reset day and the
+  edges a policy applies at. Budget alerts are left to the console: an apply
+  never changes them. Removing a block from the config clears it on the
+  policy. Clearing token limits or criteria needs a platform with
+  ferentin-platform 7e0d4a1aa and 6aa4eb85a; an older platform keeps them and
+  the apply reports an inconsistent result.
+
 ## [0.1.0] - 2026-11-28
 
 First public release, published to the Terraform registry as

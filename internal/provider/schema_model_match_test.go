@@ -26,6 +26,7 @@ func TestSchemaMatchesModel(t *testing.T) {
 		"data_protection_policy":    {NewDataProtectionPolicyResource(), &DataProtectionPolicyResourceModel{}},
 		"endpoint_sandbox":          {NewEndpointSandboxResource(), &EndpointSandboxResourceModel{}},
 		"device_group":              {NewDeviceGroupResource(), &DeviceGroupResourceModel{}},
+		"usage_policy":              {NewUsagePolicyResource(), &UsagePolicyResourceModel{}},
 		"mcp_route":                 {NewMCPRouteResource(), &MCPRouteResourceModel{}},
 	} {
 		resp := &resource.SchemaResponse{}

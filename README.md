@@ -58,6 +58,7 @@ Full provider attribute reference at [`docs/index.md`](docs/index.md).
 | `ferentin_mcp_route` | Send an MCP server a managed device starts through Ferentin: rewritten to the gateway, or wrapped in `ferentin-mcp`. |
 | `ferentin_mcp_scope_defaults` | What a local MCP server or tool meets when no MCP policy applies: server approval, unattributed agents, tool vetting. Tenant default or per device group. |
 | `ferentin_mcp_governance_settings` | What MCP tool-call checks do when they cannot decide (fail open or closed), and whether local MCP approvals must pin a package version. One per tenant. |
+| `ferentin_usage_policy` | Limits on tokens, dollars and one MCP server's units, per minute, day or month (the platform's usage policies, formerly token quota policies). |
 | `ferentin_data_protection_policy` | DLP governance — detector/profile selection, redact / tokenize / block effects — on LLM, MCP and A2A traffic, and on enrolled endpoints (tool input, prompts, tool output). |
 | `ferentin_otel_sink` | Telemetry destination (Datadog, Honeycomb, OTLP). |
 | `ferentin_otel_policy` | Signals → sinks routing. |
