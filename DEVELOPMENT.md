@@ -134,6 +134,7 @@ read-only data sources.
 | `ferentin_mcp_policy` | `policy:rw` or `mcp:policies:rw`; `policy:rw` once it names `targets` | `McpPolicyController` |
 | `ferentin_mcp_route`, `ferentin_mcp_scope_defaults` | `policy:rw` | `McpRouteController`, `McpScopeDefaultsController` |
 | `ferentin_data_protection_policy` | `policy:rw` (+ `policy:t` to test) | `DataProtectionPolicyController` |
+| `ferentin_usage_policy` | `policy:rw`, and the `token_quota_policy` feature on the tenant (403 otherwise) | `TokenQuotaPolicyController` |
 | `ferentin_otel_sink`, `ferentin_otel_policy` | `otel:rw` | `OtelSinkController`, `OtelPolicyController` |
 | `ferentin_ai_agent` | `clients:agent:rw` | `AdminOidcClientController` |
 | `ferentin_workload_oauth_client`, `ferentin_workload_identity_provider` | `idps:rw` | `WorkloadOAuthClientController`, `WorkloadIdentityProviderController` |
@@ -164,6 +165,16 @@ FERENTIN_ACC_IDENTITY_SCOPES=1 make testacc-local RUN='TestAccWorkload'
 
 Run them as a principal that legitimately carries `idps:rw` — a tenant admin, or
 a purpose-built role — rather than by editing the IaC one.
+
+### Usage policy unit limits
+
+`TestAccUsagePolicy_unitLimits` needs an MCP server connection whose card declares a metering pool,
+which a tenant does not have by default. It skips unless both are set:
+
+```sh
+FERENTIN_ACC_METERED_SERVER_ID=<connection uuid> FERENTIN_ACC_METERED_POOL=credits \
+  make testacc-local RUN='TestAccUsagePolicy'
+```
 
 ### Running a subset
 
