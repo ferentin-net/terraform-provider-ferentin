@@ -95,6 +95,30 @@ func TestUsagePolicyValidateConfig(t *testing.T) {
 			})},
 		},
 		{
+			name: "MCP_INSTANCE with token limits",
+			attrs: map[string]tftypes.Value{
+				"scope":        tftypes.NewValue(tftypes.String, "MCP_INSTANCE"),
+				"token_limits": usageNested(t, s, "token_limits", map[string]tftypes.Value{"tokens_per_day": num(1000)}),
+			},
+			wantErr: "Token limits on an MCP_INSTANCE policy",
+		},
+		{
+			name: "MCP_INSTANCE with dollar limits and the default cost_traffic",
+			attrs: map[string]tftypes.Value{
+				"scope":       tftypes.NewValue(tftypes.String, "MCP_INSTANCE"),
+				"cost_limits": usageNested(t, s, "cost_limits", map[string]tftypes.Value{"cost_per_day": num(5)}),
+			},
+			wantErr: "Model spend on an MCP_INSTANCE policy",
+		},
+		{
+			name: "MCP_INSTANCE with MCP dollar limits",
+			attrs: map[string]tftypes.Value{
+				"scope":        tftypes.NewValue(tftypes.String, "MCP_INSTANCE"),
+				"cost_traffic": tftypes.NewValue(tftypes.String, "mcp"),
+				"cost_limits":  usageNested(t, s, "cost_limits", map[string]tftypes.Value{"cost_per_day": num(5)}),
+			},
+		},
+		{
 			name: "edge_targets naming nowhere",
 			attrs: map[string]tftypes.Value{
 				"cost_limits":  usageNested(t, s, "cost_limits", map[string]tftypes.Value{"cost_per_day": num(50)}),

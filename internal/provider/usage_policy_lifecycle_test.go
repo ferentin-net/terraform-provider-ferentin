@@ -134,7 +134,7 @@ func TestUsagePolicy_Lifecycle(t *testing.T) {
   name        = "cap"
   description = "developer tier"
   priority    = 10
-  scope       = "MCP_INSTANCE"
+  scope       = "USER"
 
   token_limits = {
     tokens_per_day = 1000000

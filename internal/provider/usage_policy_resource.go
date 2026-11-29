@@ -178,12 +178,12 @@ func (r *UsagePolicyResource) Schema(_ context.Context, _ resource.SchemaRequest
 			"name": schema.StringAttribute{
 				MarkdownDescription: "Policy name. Unique within the tenant.",
 				Required:            true,
-				Validators:          []validator.String{stringvalidator.LengthBetween(1, 255)},
+				Validators:          []validator.String{stringvalidator.UTF8LengthBetween(1, 255)},
 			},
 			"description": schema.StringAttribute{
 				MarkdownDescription: "Optional description.",
 				Optional:            true,
-				Validators:          []validator.String{stringvalidator.LengthBetween(1, 1000)},
+				Validators:          []validator.String{stringvalidator.UTF8LengthBetween(1, 1000)},
 			},
 			"priority": schema.Int64Attribute{
 				MarkdownDescription: "Evaluation priority, 1 to 1000. Lower numbers are evaluated first.",
@@ -415,6 +415,7 @@ func (r *UsagePolicyResource) ValidateConfig(ctx context.Context, req resource.V
 		resp.Diagnostics.AddError("No limit set",
 			"A usage policy must limit something: set `token_limits`, `cost_limits` or `unit_limits`.")
 	}
+	validateMCPInstanceScope(ctx, req, resp)
 
 	var edge types.Object
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("edge_targets"), &edge)...)
@@ -431,6 +432,32 @@ func (r *UsagePolicyResource) ValidateConfig(ctx context.Context, req resource.V
 					"to apply everywhere. The platform reads an `edge_targets` that names nowhere as no "+
 					"`edge_targets` at all, which is the opposite of what it says.")
 		}
+	}
+}
+
+// validateMCPInstanceScope mirrors the platform's UsagePolicyShape: a budget
+// per MCP server connection counts MCP traffic only, so it cannot carry token
+// limits or dollar limits that count model calls.
+func validateMCPInstanceScope(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
+	var scope, costTraffic types.String
+	var tokens, cost types.Object
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("scope"), &scope)...)
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("cost_traffic"), &costTraffic)...)
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("token_limits"), &tokens)...)
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("cost_limits"), &cost)...)
+	if scope.IsUnknown() || scope.ValueString() != "MCP_INSTANCE" {
+		return
+	}
+	if !tokens.IsNull() && !tokens.IsUnknown() {
+		resp.Diagnostics.AddAttributeError(path.Root("token_limits"), "Token limits on an MCP_INSTANCE policy",
+			"`scope = \"MCP_INSTANCE\"` keeps one budget per MCP server connection, which counts MCP "+
+				"traffic only. Remove `token_limits`, or use another scope.")
+	}
+	if !cost.IsNull() && !cost.IsUnknown() && !costTraffic.IsUnknown() &&
+		(costTraffic.IsNull() || costTraffic.ValueString() != "mcp") {
+		resp.Diagnostics.AddAttributeError(path.Root("cost_traffic"), "Model spend on an MCP_INSTANCE policy",
+			"`scope = \"MCP_INSTANCE\"` counts MCP traffic only, so its `cost_limits` must count MCP "+
+				"spend: set `cost_traffic = \"mcp\"` (it defaults to `llm`).")
 	}
 }
 
