@@ -121,6 +121,11 @@ func (r *MCPServerFromCardResource) Schema(_ context.Context, _ resource.SchemaR
 			"and idempotent re-import (checksum-matched re-uploads return `action=\"unchanged\"` with no " +
 			"writes). The resource owns BOTH the catalog entry and the binding as one lifecycle unit; " +
 			"destroy removes both.\n\n" +
+			"~> The platform keys a card on its slug (the last segment of the card's `name`), and importing " +
+			"a card whose slug the tenant already has merges it into that provider. Create therefore refuses " +
+			"a card whose slug an existing tenant provider has, rather than take over (and later destroy) a " +
+			"pair it did not create; `terraform import` that pair instead. Changing the card's `name` to a " +
+			"new slug replaces the resource.\n\n" +
 			"Replaces the jsondecode + transport-lookup HCL pattern that the `examples/mcp-server-from-card/` " +
 			"example demonstrates. Use the standalone `ferentin_mcp_provider` + `ferentin_mcp_server` " +
 			"resources when you need overrides the card can't express (custom slug, different transport, " +
@@ -150,8 +155,10 @@ func (r *MCPServerFromCardResource) Schema(_ context.Context, _ resource.SchemaR
 				MarkdownDescription: "Raw MCP-spec server-card.json content. Pass via " +
 					"`file(\"${path.module}/server-card.json\")` for the canonical workflow. The platform " +
 					"parses this server-side; the body bytes are also what the import checksum is computed " +
-					"over, so a no-op refresh of the same card returns `action=\"unchanged\"` cheaply.",
-				Required: true,
+					"over, so a no-op refresh of the same card returns `action=\"unchanged\"` cheaply. " +
+					"A card whose `name` gives a different slug replaces the resource.",
+				Required:      true,
+				PlanModifiers: []planmodifier.String{cardSlugChangeReplaces()},
 			},
 			"edge_site_id": schema.StringAttribute{
 				MarkdownDescription: "Edge-site slug to bind the resulting instance to. Required when the card's " +
@@ -246,8 +253,8 @@ func (r *MCPServerFromCardResource) Schema(_ context.Context, _ resource.SchemaR
 			},
 
 			"import_action": schema.StringAttribute{
-				MarkdownDescription: "What the last create / re-import did: `created` on first import, " +
-					"`refreshed` when tools/prompts/resources changed, or `unchanged` when the platform's " +
+				MarkdownDescription: "What the last create / re-import did: `created` on create (the only " +
+					"value a create accepts), `refreshed` when tools/prompts/resources changed, or `unchanged` when the platform's " +
 					"checksum matched the prior upload and no writes happened. Useful as a CI signal — pair " +
 					"with `import_unchanged` for a boolean.",
 				Computed:      true,
@@ -274,14 +281,30 @@ func (r *MCPServerFromCardResource) Create(ctx context.Context, req resource.Cre
 	}
 	tenantID := r.resolveTenant(plan.TenantID)
 
+	// Refuse a card the tenant already has a provider for before anything is
+	// written: the import would merge into that pair, and Delete would then
+	// remove it.
+	if slug := cardSlug(plan.CardJSON.ValueString()); slug != "" {
+		existing, err := findTenantProviderBySlug(ctx, r.sdk, tenantID, slug)
+		if err != nil {
+			addSDKError(&resp.Diagnostics, "Failed to check for an existing MCP provider with this card's slug", err)
+			return
+		}
+		if existing != nil && existing.Id != nil {
+			pid := existing.Id.String()
+			addCardProviderExists(&resp.Diagnostics, tenantID, slug, pid,
+				providerServerIDs(ctx, r.sdk, tenantID, pid), false)
+			return
+		}
+	}
+
 	opts := adminapi.MCPCardImportOptions{
 		EdgeSiteID:   plan.EdgeSiteID.ValueString(),
 		InstanceName: plan.InstanceName.ValueString(),
 	}
 	// The import takes the new instance's priority (ferentin-platform#3318), so
-	// it lands in the same write. A re-import, which adopts an existing
-	// instance, ignores it, and so does an older platform; the follow-up update
-	// below covers both.
+	// it lands in the same write. An older platform ignores it; the follow-up
+	// update below covers that.
 	if !plan.Priority.IsNull() && !plan.Priority.IsUnknown() {
 		v := int32(plan.Priority.ValueInt64())
 		opts.Priority = &v
@@ -289,6 +312,22 @@ func (r *MCPServerFromCardResource) Create(ctx context.Context, req resource.Cre
 	out, err := r.sdk.MCPProviders().ImportCard(ctx, tenantID, plan.CardJSON.ValueString(), opts)
 	if err != nil {
 		addSDKError(&resp.Diagnostics, "Failed to import MCP server card", err)
+		return
+	}
+	// Backstop for the race the lookup cannot close (another writer imported
+	// the same slug in between): anything but `created` means the import
+	// merged into a pair this resource did not create. Save no state, so a
+	// destroy cannot delete it.
+	if out.ImportResult != nil && out.ImportResult.Action != nil && *out.ImportResult.Action != "created" {
+		pid, sid := "<provider_id>", []string(nil)
+		if out.Provider != nil && out.Provider.Id != nil {
+			pid = out.Provider.Id.String()
+		}
+		if out.Instance != nil && out.Instance.Id != nil {
+			sid = []string{out.Instance.Id.String()}
+		}
+		addCardProviderExists(&resp.Diagnostics, tenantID, cardSlug(plan.CardJSON.ValueString()), pid, sid,
+			*out.ImportResult.Action != "unchanged")
 		return
 	}
 
@@ -409,6 +448,16 @@ func (r *MCPServerFromCardResource) Update(ctx context.Context, req resource.Upd
 		out, err := r.sdk.MCPProviders().ImportCard(ctx, tenantID, plan.CardJSON.ValueString(), opts)
 		if err != nil {
 			addSDKError(&resp.Diagnostics, "Failed to re-import MCP server card", err)
+			return
+		}
+		// A slug change replaces the resource (see cardSlugChangeReplaces), so a
+		// re-import that lands on another provider means the card's slug
+		// resolved to a pair this resource does not own. Keep the old state.
+		if out.Provider != nil && out.Provider.Id != nil && out.Provider.Id.String() != state.ProviderID.ValueString() {
+			resp.Diagnostics.AddError("Re-import landed on a different MCP provider",
+				fmt.Sprintf("Re-importing the card merged it into provider %s, not this resource's provider %s. "+
+					"The card's slug belongs to another provider in this tenant; this resource has not taken it "+
+					"over and its state is unchanged.", out.Provider.Id.String(), state.ProviderID.ValueString()))
 			return
 		}
 		next = cardImportToModel(tenantID, plan, out)

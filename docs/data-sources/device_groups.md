@@ -48,4 +48,4 @@ Read-Only:
 - `last_modified_by` (String) Who wrote it last. Divergence from `managed_by` means it changed hands.
 - `managed_by` (String) Who created it: `console`, `iac`, `cli`, `system` or `unknown`. Never changes.
 - `name` (String)
-- `source` (String) `manual`, `scim`, `mdm`, … Immutable on the resource.
+- `source` (String) `manual` or `jamf_smart_group`. Immutable on the resource.

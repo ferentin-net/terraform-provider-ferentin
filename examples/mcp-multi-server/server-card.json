@@ -3,7 +3,7 @@
   "name": "net.ferentin.mcp/threat-intel",
   "title": "Threat Intel",
   "version": "0.1.0",
-  "description": "Local IP enrichment MCP server. Exposes GeoIP, ASN, Tor/VPN detection, threat-intel IOC lookup, and impossible-travel detection for log analysis. Fully offline — no outbound network calls.",
+  "description": "IP enrichment for log analysis: GeoIP, ASN, Tor/VPN, IOC lookup and impossible travel.",
   "remotes": [
     {
       "type": "streamable-http",

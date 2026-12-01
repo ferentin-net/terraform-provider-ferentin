@@ -13,7 +13,7 @@ resource "ferentin_device_group" "contractors" {
 resource "ferentin_device_group" "engineering" {
   name        = "engineering"
   description = "Engineering laptops enrolled via Jamf"
-  source      = "mdm"
+  source      = "jamf_smart_group"
 
   # Identifier for this group in the upstream system (Jamf smart-group id here).
   # Also immutable.

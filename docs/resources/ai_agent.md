@@ -39,6 +39,8 @@ resource "ferentin_ai_agent" "claude_desktop" {
 
   scopes = ["llm", "mcp", "summarizer"]
 
+  # The platform fetches the client's public keys from jwks_uri, so it must be
+  # a public https URL that resolves; a private or internal address is refused.
   token_endpoint_auth_method = "private_key_jwt"
   jwks_uri                   = "https://agents.example.com/.well-known/jwks.json"
   access_token_lifetime      = 900
@@ -105,7 +107,7 @@ output "release_bot_client_secret" {
 Left unset, the platform applies its own default, which does **not** include `client_credentials`. Set it explicitly for service agents — an `application_type = "SERVICE"` agent that omits it gets a plan-time warning naming the conventional set.
 
 Deliberately not defaulted by the provider: this is a capability set, and deriving it from `application_type` would change what a client can do without the change appearing as an operator-authored diff. It can also emit a set the actor is not permitted to write — `AgentClientScopeAllowlist` constrains agent clients to `client_credentials` / `authorization_code` for an actor holding `clients:agent:rw` but not `clients:rw`.
-- `jwks_uri` (String)
+- `jwks_uri` (String) Where the platform fetches this client's public keys, for `private_key_jwt`. It must be a public `https` URL the Ferentin cloud can reach: the platform resolves the host on write and refuses a private or internal address or a name that does not resolve.
 - `mcp_client_locality` (String) Pin where every MCP grant of this client is treated as running: `device` (an agent on a managed device, which the device-bound MCP shim and device targets apply to) or `cloud`. Unset, the platform decides per redirect URI: a `localhost` redirect is `device`, a public one `cloud`.
 
 ~> The platform clears this override whenever the client's `redirect_uris` change; the provider writes it again after such an update. Removing it from the config leaves the current override in place; clear it in the admin console.
