@@ -148,10 +148,10 @@ This is part of the resource **identity**, not a mutable field: changing it forc
 ~> Authoring either DoH list requires the fleet on agent 0.9 or later: older agents refuse a posture section with unknown keys and keep their last-known-good policy.
 - `doh_resolver_ips` (Set of String) DoH bootstrap IP addresses the DoH block matches, on port 443 only. At most 256. Canonicalized by the platform; your spelling is kept here. Omit to keep the current list; `[]` clears it. Same agent requirement as `doh_resolver_hosts`.
 - `ech_strip_enabled` (Boolean) Strip HTTPS/SVCB DNS records so Encrypted Client Hello is not advertised, keeping SNI inspectable. Default `false`.
-- `hook_rule_enforcement` (String) Call-time enforcement of MCP `block` rules:
+- `hook_rule_enforcement` (String) Call-time enforcement of tool call `block` rules (`ferentin_endpoint_mcp_rule`), and of the `ferentin_mcp_policy` denies the agent's hook decides: a deny that names tools, and a call to a local MCP server the device refused:
 
-* `shadow` — count what a `block` rule would deny, deny nothing
-* `enforce` — deny the tool call (Claude Code `PreToolUse`, Cursor `beforeShellExecution` / `beforeMCPExecution`)
+* `shadow` — count what would be denied, deny nothing
+* `enforce` — deny the tool call (Claude Code `PreToolUse`, Cursor `beforeShellExecution` / `beforeMCPExecution` and, from the agent release after 1.6.50, Codex `PreToolUse` and Copilot `preToolUse`)
 
 Omit to keep the current value (the platform's default on a new row).
 
