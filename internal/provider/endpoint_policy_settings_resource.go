@@ -254,10 +254,14 @@ func (r *EndpointPolicySettingsResource) Schema(_ context.Context, _ resource.Sc
 				Default: booldefault.StaticBool(false),
 			},
 			"hook_rule_enforcement": schema.StringAttribute{
-				MarkdownDescription: "Call-time enforcement of MCP `block` rules:\n\n" +
-					"* `shadow` — count what a `block` rule would deny, deny nothing\n" +
+				MarkdownDescription: "Call-time enforcement of tool call `block` rules " +
+					"(`ferentin_endpoint_mcp_rule`), and of the `ferentin_mcp_policy` denies the " +
+					"agent's hook decides: a deny that names tools, and a call to a local MCP server " +
+					"the device refused:\n\n" +
+					"* `shadow` — count what would be denied, deny nothing\n" +
 					"* `enforce` — deny the tool call (Claude Code `PreToolUse`, Cursor " +
-					"`beforeShellExecution` / `beforeMCPExecution`)\n\n" +
+					"`beforeShellExecution` / `beforeMCPExecution` and, from the agent release " +
+					"after 1.6.50, Codex `PreToolUse` and Copilot `preToolUse`)\n\n" +
 					"Omit to keep the current value (the platform's default on a new row).\n\n" +
 					"~> Moving a row to `enforce` is refused with 409 until every active device in its " +
 					"scope runs an agent build that enforces call-time rules (see " +

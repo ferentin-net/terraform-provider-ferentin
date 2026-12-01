@@ -161,7 +161,7 @@ resource "ferentin_endpoint_sandbox" "agents" {
 - **Antigravity** is not enforced yet. Its calls are counted.
 - **Codex and Copilot on agents up to 1.6.50** are counted, not denied. Such a device still counts as able to deny, so the platform accepts `enforce` on its scope. A device that denies on both reports the policy feature `hook_rule_enforcement_codex_copilot`. On Codex and Copilot the [agent sandbox](#6-sandbox-what-commands-can-reach-optional) bounds what their commands reach either way.
 - A device whose breaker opens drops to report-only, and its rules stop denying until the breaker closes.
-- `hook_rule_enforcement` governs tool call rules only. MCP policies and routes behave the same in both modes.
+- **MCP policy at the hook follows `hook_rule_enforcement` too.** A call to a tool that a [`ferentin_mcp_policy`](../resources/mcp_policy.md) deny names, where the hook decides that deny, and a call to a local MCP server the device refused are denied under `enforce` and counted under `shadow`. The rest of MCP policy behaves the same in both modes: which servers may start, how the device rewrites their entries, routes and what `ferentin-mcp` refuses at each call.
 
 ## Apply, then activate
 
