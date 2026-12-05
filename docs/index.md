@@ -20,6 +20,7 @@ Start here for managed endpoints. Each guide walks through a working configurati
 - [Govern MCP servers on managed endpoints](guides/endpoint-mcp-servers.md): steer sanctioned remote MCP servers through the tenant's gateway, approve the local servers developers run, and block the rest.
 - [Block risky tool calls from coding agents](guides/endpoint-tool-calls.md): count, then deny, the commands and tools agents should never run, one device group at a time.
 - [Keep PII and card data out of coding agents](guides/endpoint-data-protection.md): find SSNs, government IDs and card numbers in coding agents' prompts, tool calls and tool output on managed devices, log them first, then block them.
+- [Data Access Controls](guides/data-access-controls.md): confine AI agents to the customer folders, channels, records and pages they work on, inside Google Drive, Slack, Salesforce and Notion.
 - [Bring an existing endpoint policy under Terraform](guides/endpoint-adopt-existing.md): import what was configured in the admin console, with a first apply that changes nothing.
 
 ## Resources and data sources

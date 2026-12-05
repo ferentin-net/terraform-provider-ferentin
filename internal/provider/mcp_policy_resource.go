@@ -84,6 +84,9 @@ type MCPPolicyResourceModel struct {
 	Targets       []MCPPolicyTargetModel `tfsdk:"targets"`
 	StoredTargets types.List             `tfsdk:"stored_targets"`
 
+	ResourceScopes       []MCPPolicyScopeRuleModel `tfsdk:"resource_scopes"`
+	StoredResourceScopes types.String              `tfsdk:"stored_resource_scopes"`
+
 	Effect             *MCPPolicyEffectModel `tfsdk:"effect"`
 	CriteriaCombinator types.String          `tfsdk:"criteria_combinator"`
 	Criteria           []PolicyCriteriaModel `tfsdk:"criteria"`
@@ -324,6 +327,9 @@ func (r *MCPPolicyResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 				},
 			},
 
+			"resource_scopes":        mcpPolicyResourceScopesSchema(),
+			"stored_resource_scopes": mcpPolicyStoredResourceScopesSchema(),
+
 			"effect": schema.SingleNestedAttribute{
 				MarkdownDescription: "Required effect: allow / deny, tool and toolset constraints, and an " +
 					"optional rate limit.",
@@ -511,6 +517,13 @@ func (r *MCPPolicyResource) ValidateConfig(ctx context.Context, req resource.Val
 			}
 		}
 	}
+
+	var scopes types.List
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("resource_scopes"), &scopes)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	validateResourceScopes(scopes, effectType, effectKnown, len(denyEntries) > 0, targets, instances, resp)
 
 	if listsTools && !appliesAt.IsUnknown() && appliesAt.ValueString() == "admit" {
 		resp.Diagnostics.AddAttributeError(path.Root("applies_at"),
@@ -713,10 +726,11 @@ func (r *MCPPolicyResource) ModifyPlan(ctx context.Context, req resource.ModifyP
 	// applies_at planned above can be the only change (the console moved it and
 	// the config leaves it unset).
 	markComputedUnknownOnChange(ctx, req, resp, map[string]attr.Value{
-		"version":           types.Int64Unknown(),
-		"updated_at":        types.StringUnknown(),
-		"last_modified_by":  types.StringUnknown(),
-		"settings_in_force": types.BoolUnknown(),
+		"version":                types.Int64Unknown(),
+		"updated_at":             types.StringUnknown(),
+		"last_modified_by":       types.StringUnknown(),
+		"settings_in_force":      types.BoolUnknown(),
+		"stored_resource_scopes": types.StringUnknown(),
 	})
 }
 
@@ -770,6 +784,9 @@ func (r *MCPPolicyResource) Create(ctx context.Context, req resource.CreateReque
 	if plan.Unless != nil {
 		body.Unless = w.unless
 	}
+	if len(*w.resourceScopes) > 0 {
+		body.ResourceScopes = w.resourceScopes
+	}
 
 	pol, err := r.sdk.MCPPolicies().Create(ctx, tenantID, body)
 	if err != nil {
@@ -799,6 +816,16 @@ func (r *MCPPolicyResource) Read(ctx context.Context, req resource.ReadRequest, 
 	}
 	refreshed := mcpPolicyToModel(tenantID, pol)
 	refreshed.Targets = reconcileTargets(state, refreshed)
+	refreshed.ResourceScopes = reconcileResourceScopes(state, refreshed)
+	if pol.ResourceScopesUnreadable != nil && *pol.ResourceScopesUnreadable {
+		// The platform cannot read the stored rules, so it refuses every resource on the policy's
+		// servers. An empty list here differs from any config (rules, or none), so the next plan
+		// restates the configured rules, or [] to clear the unreadable value.
+		refreshed.ResourceScopes = []MCPPolicyScopeRuleModel{}
+		resp.Diagnostics.AddWarning("Stored resource_scopes cannot be read",
+			"The platform cannot read this policy's stored Data Access Controls, so it refuses every "+
+				"resource on the policy's servers. The next apply restates the configured rules.")
+	}
 	refreshed.keepEmptyForms(state)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &refreshed)...)
 }
@@ -832,6 +859,7 @@ func (r *MCPPolicyResource) Update(ctx context.Context, req resource.UpdateReque
 		Targets:            updateTargets(w.targets, state),
 		Criteria:           w.criteria,
 		Unless:             w.unless,
+		ResourceScopes:     w.resourceScopes,
 		Mode:               (*gen.McpPolicyUpdateRequestMode)(w.mode),
 		AppliesAt:          (*gen.McpPolicyUpdateRequestAppliesAt)(w.appliesAt),
 		CriteriaCombinator: (*gen.McpPolicyUpdateRequestCriteriaCombinator)(w.criteriaCombinator),
@@ -908,6 +936,7 @@ type mcpPolicyWrite struct {
 	targets            *[]gen.McpPolicyTarget
 	criteria           *[]gen.PolicyCriteria
 	unless             *gen.PolicyUnless
+	resourceScopes     *[]gen.McpResourceScopeRule
 	mode               *string
 	appliesAt          *string
 	criteriaCombinator *string
@@ -965,6 +994,11 @@ func (m *MCPPolicyResourceModel) toWrite(ctx context.Context) (mcpPolicyWrite, d
 	}
 	unless.Groups = &groups
 	w.unless = unless
+
+	// Restated on every update: [] clears rules set elsewhere, as the update keeps an omitted field.
+	scopes, d := resourceScopesToSDK(m.ResourceScopes)
+	diags.Append(d...)
+	w.resourceScopes = scopes
 	return w, diags
 }
 
@@ -1007,6 +1041,7 @@ func (m *MCPPolicyResourceModel) toEffect(ctx context.Context) gen.McpEffectDto 
 // must equal config; the platform's canonical form is in stored_targets.
 func (m *MCPPolicyResourceModel) keepConfigured(plan MCPPolicyResourceModel) {
 	m.Targets = plan.Targets
+	m.ResourceScopes = plan.ResourceScopes
 	m.keepEmptyForms(plan)
 }
 
@@ -1081,6 +1116,7 @@ func mcpPolicyToModel(tenantID string, pol *adminapi.MCPPolicy) MCPPolicyResourc
 	m.LastModifiedBy = enumPtrToTF(pol.LastModifiedBy)
 
 	m.Targets, m.StoredTargets = mcpPolicyTargetsFromSDK(pol.Targets)
+	m.ResourceScopes, m.StoredResourceScopes = resourceScopesFromSDK(pol.ResourceScopes)
 
 	if pol.Effect != nil {
 		m.Effect = &MCPPolicyEffectModel{

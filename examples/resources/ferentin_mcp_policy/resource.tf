@@ -133,3 +133,131 @@ resource "ferentin_mcp_policy" "rehearse_block_remote" {
     type = "deny"
   }
 }
+
+# Data Access Controls: narrow a connector server to the folders, channels,
+# records or pages a policy names. The cloud gateway enforces them on every tool
+# call and filters every search, list and history result. Each rule names its
+# connector; a policy's servers must all be servers of the platform's catalog
+# connectors, reached through the cloud gateway (not an edge site, not local).
+variable "drive_server_id" {
+  type        = string
+  description = "UUID of the tenant's Google Drive MCP server."
+}
+
+variable "slack_server_id" {
+  type        = string
+  description = "UUID of the tenant's Slack MCP server."
+}
+
+variable "salesforce_server_id" {
+  type        = string
+  description = "UUID of the tenant's Salesforce MCP server."
+}
+
+variable "notion_server_id" {
+  type        = string
+  description = "UUID of the tenant's Notion MCP server."
+}
+
+# An allow with rules still grants its server to everyone its criteria match,
+# so each one below names the team. A policy with rules uses identity
+# conditions only.
+locals {
+  account_managers = [{
+    operator = "AND"
+    type     = "claims"
+    conditions = [{
+      field    = "groups"
+      operator = "contains"
+      value    = jsonencode("Account Managers")
+    }]
+  }]
+}
+
+# Google Drive: the customer folders, without their legal sub-folders. Paths
+# start at the drive's name. A search is narrowed to the matching folders and
+# every result is still checked.
+resource "ferentin_mcp_policy" "drive_customer_folders" {
+  name               = "account-managers-drive-customers"
+  priority           = 40
+  provider_instances = [var.drive_server_id]
+  criteria           = local.account_managers
+
+  effect = { type = "allow" }
+
+  resource_scopes = [{
+    connector = "google-drive"
+    type      = "folder"
+    actions   = ["read", "search"]
+    match     = { paths = ["My Drive/Customers/customer_*/**"] }
+    except    = [{ paths = ["**/*_legal/**"] }]
+  }]
+}
+
+# Slack: public channels named customer_*, read and searched. A search returns
+# only messages in those channels, and a channel id outside the rule is refused
+# without Slack being asked for its history.
+resource "ferentin_mcp_policy" "slack_customer_channels" {
+  name               = "account-managers-slack-customers"
+  priority           = 40
+  provider_instances = [var.slack_server_id]
+  criteria           = local.account_managers
+
+  effect = { type = "allow" }
+
+  resource_scopes = [{
+    connector = "slack"
+    type      = "channel"
+    actions   = ["read", "search"]
+    match = {
+      names         = ["customer_*"]
+      channel_types = ["public_channel"]
+    }
+  }]
+}
+
+# Salesforce: customer accounts and their contacts, without annual revenue.
+# Records are kept only when a check made with the person's own connection
+# returns them under the rule.
+resource "ferentin_mcp_policy" "salesforce_customers" {
+  name               = "account-managers-salesforce-customers"
+  priority           = 40
+  provider_instances = [var.salesforce_server_id]
+  criteria           = local.account_managers
+
+  effect = { type = "allow" }
+
+  resource_scopes = [{
+    connector = "salesforce"
+    type      = "record"
+    actions   = ["read", "search", "write"]
+    match = {
+      objects = ["Account", "Contact"]
+      where = [{
+        field = "Account.Type"
+        op    = "equals"
+        value = jsonencode("Customer")
+      }]
+    }
+    remove_fields = ["Account.AnnualRevenue"]
+  }]
+}
+
+# Notion: one customer database and the rows in it, by page id. A grant on a
+# plain page reaches that page and the database rows below it, not its plain
+# sub-pages.
+resource "ferentin_mcp_policy" "notion_customer_db" {
+  name               = "account-managers-notion-customers"
+  priority           = 40
+  provider_instances = [var.notion_server_id]
+  criteria           = local.account_managers
+
+  effect = { type = "allow" }
+
+  resource_scopes = [{
+    connector = "notion"
+    type      = "page"
+    actions   = ["read", "search"]
+    match     = { page_ids = ["1f2e3d4c5b6a49788796a5b4c3d2e1f0"] }
+  }]
+}
