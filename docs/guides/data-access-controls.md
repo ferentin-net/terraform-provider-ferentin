@@ -2,7 +2,7 @@
 page_title: "Data Access Controls: confine AI agents to the folders, channels, records and pages they need"
 subcategory: "Guides"
 description: |-
-  Narrow Google Drive, Slack, Salesforce and Notion MCP servers to the folders, channels, records and pages a policy names, enforced on every tool call and on every search result.
+  Narrow Google Drive, Slack, Salesforce, Notion, OneDrive and Box MCP servers to the folders, channels, records and pages a policy names, enforced on every tool call and on every search result.
 ---
 
 # Data Access Controls
@@ -16,7 +16,7 @@ The configuration is the [`data-access-controls`](https://github.com/ferentin-ne
 ## Before you start
 
 - A provider configured for the tenant with `mcp:policies:rw` (or `policy:rw`). See the [provider overview](../index.md).
-- The servers are the tenant's servers of Ferentin's catalog connectors: **Google Drive**, **Slack**, **Salesforce**, **Notion** and **OneDrive**. A server you added from your own URL is not one, even with the same name.
+- The servers are the tenant's servers of Ferentin's catalog connectors: **Google Drive**, **Slack**, **Salesforce**, **Notion**, **OneDrive** and **Box**. A server you added from your own URL is not one, even with the same name.
 - The servers are reached through the cloud gateway. A server routed through an edge site, and a local server, cannot be narrowed: the platform refuses the policy.
 
 ## How the rules work
@@ -169,6 +169,29 @@ resource_scopes = [{
 ## OneDrive
 
 `connector = "onedrive"`, `type = "folder"`, with `paths` (starting inside the drive: `Documents/...`) and `item_ids`. Sharing links are refused on a narrowed server: a link would carry a file out of every rule.
+
+## Box
+
+```hcl
+resource_scopes = [{
+  connector = "box"
+  type      = "folder"
+  actions   = ["read", "search"]
+  match     = { paths = ["Customers/customer_*/**"] }
+  except    = [{ paths = ["**/Legal/**"] }]
+}]
+```
+
+| Key | Holds |
+|---|---|
+| `paths` | Folder path globs, starting inside All Files: `Customers/...`, never `All Files/...` |
+| `folder_ids` | Folder ids: the digits at the end of a folder's URL. `0` is All Files |
+
+- A search is sent once per folder the rule reaches, with path rules resolved to folders first, and every result is still checked. Searching the trash is refused.
+- Box numbers files and folders separately, so a file can share a folder's id. A file is reached only through the folders above it, never by its own id in `folder_ids`.
+- Writes (uploading a file, creating a Box Note or a folder, commenting, copying) need their target folder in reach. Copying a folder with an `except` under it is refused.
+- Refused on a narrowed server: metadata search and folder-name search, web links, collaborations, metadata-template writes, and the tools Box serves only once an admin turns them on (moves, property and metadata updates, uploading a new version).
+- The gateway needs only read access to check the rules.
 
 ## Roll out with report_only
 

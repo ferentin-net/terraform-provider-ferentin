@@ -159,6 +159,11 @@ variable "notion_server_id" {
   description = "UUID of the tenant's Notion MCP server."
 }
 
+variable "box_server_id" {
+  type        = string
+  description = "UUID of the tenant's Box MCP server."
+}
+
 # An allow with rules still grants its server to everyone its criteria match,
 # so each one below names the team. A policy with rules uses identity
 # conditions only.
@@ -259,5 +264,25 @@ resource "ferentin_mcp_policy" "notion_customer_db" {
     type      = "page"
     actions   = ["read", "search"]
     match     = { page_ids = ["1f2e3d4c5b6a49788796a5b4c3d2e1f0"] }
+  }]
+}
+
+# Box: the customer folders, without their Legal sub-folders. Paths start
+# inside All Files. A search is sent once per matching folder, and a file is
+# reached only through the folders above it, never by its own id.
+resource "ferentin_mcp_policy" "box_customer_folders" {
+  name               = "account-managers-box-customers"
+  priority           = 40
+  provider_instances = [var.box_server_id]
+  criteria           = local.account_managers
+
+  effect = { type = "allow" }
+
+  resource_scopes = [{
+    connector = "box"
+    type      = "folder"
+    actions   = ["read", "search"]
+    match     = { paths = ["Customers/customer_*/**"] }
+    except    = [{ paths = ["**/Legal/**"] }]
   }]
 }

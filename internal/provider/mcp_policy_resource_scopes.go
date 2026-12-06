@@ -22,7 +22,7 @@ import (
 
 // Data Access Controls (ferentin-platform#3559): `resource_scopes` narrows an
 // MCP policy's connector servers (Google Drive, Notion, Slack, Salesforce,
-// OneDrive) to the folders, pages, channels or records its rules name. The
+// OneDrive, Box) to the folders, pages, channels or records its rules name. The
 // attribute mirrors the API field: same name, same rule shape. Only `where`
 // differs in form, because Terraform has no "any" type: a condition's value is
 // a JSON string, as a criteria condition's is.
@@ -102,10 +102,11 @@ func scopeStringList(desc string) schema.ListAttribute {
 
 func scopeRootAttributes() map[string]schema.Attribute {
 	return map[string]schema.Attribute{
-		"paths": scopeStringList("`google-drive`, `onedrive`: folder path globs (`*` one segment, `**` any " +
-			"depth). Drive paths start at the drive's name (`My Drive/...` or a shared drive's); OneDrive paths " +
-			"start inside the drive (`Documents/...`)."),
-		"folder_ids": scopeStringList("`google-drive`: folder ids."),
+		"paths": scopeStringList("`google-drive`, `onedrive`, `box`: folder path globs (`*` one segment, `**` " +
+			"any depth). Drive paths start at the drive's name (`My Drive/...` or a shared drive's); OneDrive " +
+			"paths start inside the drive (`Documents/...`) and Box paths inside All Files (`Customers/...`)."),
+		"folder_ids": scopeStringList("`google-drive`, `box`: folder ids. A Box folder id is digits; `0` is All " +
+			"Files."),
 		"item_ids":   scopeStringList("`onedrive`: item ids."),
 		"page_ids":   scopeStringList("`notion`: page ids, 32 hex digits with or without dashes."),
 		"names":      scopeStringList("`slack`: channel name globs, such as `customer_*`."),
@@ -185,12 +186,12 @@ func mcpPolicyResourceScopesSchema() schema.ListNestedAttribute {
 			Attributes: map[string]schema.Attribute{
 				"connector": schema.StringAttribute{
 					MarkdownDescription: "The connector the rule applies to: `google-drive`, `notion`, `slack`, " +
-						"`salesforce` or `onedrive`. It applies to the policy's servers of that connector only.",
+						"`salesforce`, `onedrive` or `box`. It applies to the policy's servers of that connector only.",
 					Required:   true,
 					Validators: []validator.String{stringvalidator.LengthAtLeast(1)},
 				},
 				"type": schema.StringAttribute{
-					MarkdownDescription: "`folder` (google-drive, onedrive), `page` (notion), `channel` (slack), " +
+					MarkdownDescription: "`folder` (google-drive, onedrive, box), `page` (notion), `channel` (slack), " +
 						"`record` (salesforce).",
 					Required:   true,
 					Validators: []validator.String{stringvalidator.LengthAtLeast(1)},

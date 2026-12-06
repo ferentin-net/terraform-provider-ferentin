@@ -203,6 +203,11 @@ variable "notion_server_id" {
   description = "UUID of the tenant's Notion MCP server."
 }
 
+variable "box_server_id" {
+  type        = string
+  description = "UUID of the tenant's Box MCP server."
+}
+
 # An allow with rules still grants its server to everyone its criteria match,
 # so each one below names the team. A policy with rules uses identity
 # conditions only.
@@ -303,6 +308,26 @@ resource "ferentin_mcp_policy" "notion_customer_db" {
     type      = "page"
     actions   = ["read", "search"]
     match     = { page_ids = ["1f2e3d4c5b6a49788796a5b4c3d2e1f0"] }
+  }]
+}
+
+# Box: the customer folders, without their Legal sub-folders. Paths start
+# inside All Files. A search is sent once per matching folder, and a file is
+# reached only through the folders above it, never by its own id.
+resource "ferentin_mcp_policy" "box_customer_folders" {
+  name               = "account-managers-box-customers"
+  priority           = 40
+  provider_instances = [var.box_server_id]
+  criteria           = local.account_managers
+
+  effect = { type = "allow" }
+
+  resource_scopes = [{
+    connector = "box"
+    type      = "folder"
+    actions   = ["read", "search"]
+    match     = { paths = ["Customers/customer_*/**"] }
+    except    = [{ paths = ["**/Legal/**"] }]
   }]
 }
 ```
@@ -431,9 +456,9 @@ Optional:
 Required:
 
 - `actions` (Set of String) What the rule allows, or on a `deny` refuses: `read`, `search`, `write`.
-- `connector` (String) The connector the rule applies to: `google-drive`, `notion`, `slack`, `salesforce` or `onedrive`. It applies to the policy's servers of that connector only.
+- `connector` (String) The connector the rule applies to: `google-drive`, `notion`, `slack`, `salesforce`, `onedrive` or `box`. It applies to the policy's servers of that connector only.
 - `match` (Attributes) The rule's roots by key. Each value is one root. (see [below for nested schema](#nestedatt--resource_scopes--match))
-- `type` (String) `folder` (google-drive, onedrive), `page` (notion), `channel` (slack), `record` (salesforce).
+- `type` (String) `folder` (google-drive, onedrive, box), `page` (notion), `channel` (slack), `record` (salesforce).
 
 Optional:
 
@@ -447,12 +472,12 @@ Optional:
 
 - `channel_ids` (List of String) `slack`: channel ids (`C...` or `G...`). A direct message is not a channel.
 - `channel_types` (List of String) `slack`: narrows every root of the rule to these channel types: `public_channel`, `private_channel`.
-- `folder_ids` (List of String) `google-drive`: folder ids.
+- `folder_ids` (List of String) `google-drive`, `box`: folder ids. A Box folder id is digits; `0` is All Files.
 - `item_ids` (List of String) `onedrive`: item ids.
 - `names` (List of String) `slack`: channel name globs, such as `customer_*`.
 - `objects` (List of String) `salesforce`: object API names, such as `Account`. Their records are kept when they meet `where`.
 - `page_ids` (List of String) `notion`: page ids, 32 hex digits with or without dashes.
-- `paths` (List of String) `google-drive`, `onedrive`: folder path globs (`*` one segment, `**` any depth). Drive paths start at the drive's name (`My Drive/...` or a shared drive's); OneDrive paths start inside the drive (`Documents/...`).
+- `paths` (List of String) `google-drive`, `onedrive`, `box`: folder path globs (`*` one segment, `**` any depth). Drive paths start at the drive's name (`My Drive/...` or a shared drive's); OneDrive paths start inside the drive (`Documents/...`) and Box paths inside All Files (`Customers/...`).
 - `where` (Attributes List) `salesforce`: conditions every kept record meets, ANDed. At most 10. (see [below for nested schema](#nestedatt--resource_scopes--match--where))
 
 <a id="nestedatt--resource_scopes--match--where"></a>
@@ -476,11 +501,11 @@ Optional:
 Optional:
 
 - `channel_ids` (List of String) `slack`: channel ids (`C...` or `G...`). A direct message is not a channel.
-- `folder_ids` (List of String) `google-drive`: folder ids.
+- `folder_ids` (List of String) `google-drive`, `box`: folder ids. A Box folder id is digits; `0` is All Files.
 - `item_ids` (List of String) `onedrive`: item ids.
 - `names` (List of String) `slack`: channel name globs, such as `customer_*`.
 - `page_ids` (List of String) `notion`: page ids, 32 hex digits with or without dashes.
-- `paths` (List of String) `google-drive`, `onedrive`: folder path globs (`*` one segment, `**` any depth). Drive paths start at the drive's name (`My Drive/...` or a shared drive's); OneDrive paths start inside the drive (`Documents/...`).
+- `paths` (List of String) `google-drive`, `onedrive`, `box`: folder path globs (`*` one segment, `**` any depth). Drive paths start at the drive's name (`My Drive/...` or a shared drive's); OneDrive paths start inside the drive (`Documents/...`) and Box paths inside All Files (`Customers/...`).
 
 
 
