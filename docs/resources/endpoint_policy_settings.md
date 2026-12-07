@@ -151,7 +151,7 @@ This is part of the resource **identity**, not a mutable field: changing it forc
 - `hook_rule_enforcement` (String) Call-time enforcement of tool call `block` rules (`ferentin_endpoint_mcp_rule`), and of the `ferentin_mcp_policy` denies the agent's hook decides: a deny that names tools, and a call to a local MCP server the device refused:
 
 * `shadow` — count what would be denied, deny nothing
-* `enforce` — deny the tool call (Claude Code `PreToolUse`, Cursor `beforeShellExecution` / `beforeMCPExecution` and, from the agent release after 1.6.50, Codex `PreToolUse` and Copilot `preToolUse`)
+* `enforce` — deny the tool call (Claude Code `PreToolUse`, Cursor `beforeShellExecution` / `beforeMCPExecution` and, from agent 1.6.51, Codex `PreToolUse` and Copilot `preToolUse`)
 
 Omit to keep the current value (the platform's default on a new row).
 

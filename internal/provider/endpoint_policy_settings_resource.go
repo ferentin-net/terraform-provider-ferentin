@@ -260,8 +260,8 @@ func (r *EndpointPolicySettingsResource) Schema(_ context.Context, _ resource.Sc
 					"the device refused:\n\n" +
 					"* `shadow` — count what would be denied, deny nothing\n" +
 					"* `enforce` — deny the tool call (Claude Code `PreToolUse`, Cursor " +
-					"`beforeShellExecution` / `beforeMCPExecution` and, from the agent release " +
-					"after 1.6.50, Codex `PreToolUse` and Copilot `preToolUse`)\n\n" +
+					"`beforeShellExecution` / `beforeMCPExecution` and, from agent 1.6.51, Codex " +
+					"`PreToolUse` and Copilot `preToolUse`)\n\n" +
 					"Omit to keep the current value (the platform's default on a new row).\n\n" +
 					"~> Moving a row to `enforce` is refused with 409 until every active device in its " +
 					"scope runs an agent build that enforces call-time rules (see " +

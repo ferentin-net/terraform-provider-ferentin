@@ -107,9 +107,9 @@ func scopeRootAttributes() map[string]schema.Attribute {
 			"paths start inside the drive (`Documents/...`) and Box paths inside All Files (`Customers/...`)."),
 		"folder_ids": scopeStringList("`google-drive`, `box`: folder ids. A Box folder id is digits; `0` is All " +
 			"Files."),
-		"item_ids":   scopeStringList("`onedrive`: item ids."),
-		"page_ids":   scopeStringList("`notion`: page ids, 32 hex digits with or without dashes."),
-		"names":      scopeStringList("`slack`: channel name globs, such as `customer_*`."),
+		"item_ids": scopeStringList("`onedrive`: item ids."),
+		"page_ids": scopeStringList("`notion`: page ids, 32 hex digits with or without dashes."),
+		"names":    scopeStringList("`slack`: channel name globs, such as `customer_*`."),
 		"channel_ids": scopeStringList("`slack`: channel ids (`C...` or `G...`). A direct message is not a " +
 			"channel."),
 	}

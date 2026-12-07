@@ -22,7 +22,7 @@ Whether a match then **denies** the call or only **counts** it is `hook_rule_enf
 | `shadow` | The match is counted, and the call runs. The default. |
 | `enforce` | The call is denied before it runs. The developer sees *Blocked by Ferentin policy* and the rule name. |
 
-Today `enforce` denies on **Claude Code** and **Cursor**, and from the agent release after 1.6.50 on **Codex** and **GitHub Copilot** too. On Cursor only shell commands and MCP tool calls are checked before they run. On Codex the deny is best effort per call. Antigravity calls are counted, not denied. See [What `enforce` does not cover](#what-enforce-does-not-cover).
+Today `enforce` denies on **Claude Code** and **Cursor**, and from agent 1.6.51 on **Codex** and **GitHub Copilot** too. On Cursor only shell commands and MCP tool calls are checked before they run. On Codex the deny is best effort per call. Antigravity calls are counted, not denied. See [What `enforce` does not cover](#what-enforce-does-not-cover).
 
 ## What you build
 
@@ -159,7 +159,7 @@ resource "ferentin_endpoint_sandbox" "agents" {
 - **Codex**: enforcement is best effort per call. Codex enforces when its hook answers, and a failed hook lets the call run.
 - **Copilot**: a deny that names MCP tools does not match Copilot's MCP calls yet, so those calls run and are counted under no rule.
 - **Antigravity** is not enforced yet. Its calls are counted.
-- **Codex and Copilot on agents up to 1.6.50** are counted, not denied. Such a device still counts as able to deny, so the platform accepts `enforce` on its scope. A device that denies on both reports the policy feature `hook_rule_enforcement_codex_copilot`. On Codex and Copilot the [agent sandbox](#6-sandbox-what-commands-can-reach-optional) bounds what their commands reach either way.
+- **Codex and Copilot on agents before 1.6.51** are counted, not denied. Such a device still counts as able to deny, so the platform accepts `enforce` on its scope. A device that denies on both reports the policy feature `hook_rule_enforcement_codex_copilot`. On Codex and Copilot the [agent sandbox](#6-sandbox-what-commands-can-reach-optional) bounds what their commands reach either way.
 - A device whose breaker opens drops to report-only, and its rules stop denying until the breaker closes.
 - **MCP policy at the hook follows `hook_rule_enforcement` too.** A call to a tool that a [`ferentin_mcp_policy`](../resources/mcp_policy.md) deny names, where the hook decides that deny, and a call to a local MCP server the device refused are denied under `enforce` and counted under `shadow`. The rest of MCP policy behaves the same in both modes: which servers may start, how the device rewrites their entries, routes and what `ferentin-mcp` refuses at each call.
 
