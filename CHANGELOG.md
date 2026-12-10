@@ -8,6 +8,25 @@ the provider adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ## [Unreleased]
 
 ### Added
+- **Named callers on `ferentin_mcp_server`** (ferentin-net/ferentin-platform#3600):
+  `named_callers_required` admits only named service accounts to a server
+  whose upstream credential is shared by every caller (`google_wif`,
+  `cc_federated`, `static_bearer`, `custom_headers`). On by default for
+  `google_wif`, off otherwise; refused on a per-user strategy and on an
+  edge-routed server. `callers` (renamed from `google_wif_callers`, which no
+  release carried) names them at create, where the platform writes the
+  server's own allow policy; it is read at create only, so a later change,
+  or callers added to a server that does not already have the setting on,
+  is refused at plan with the policy to edit instead. An update sends the
+  setting only when it changes, since turning it off needs `policy:rw`.
+  Left unset, it is planned true for `google_wif` and whenever `callers` is
+  set, so a server turned off outside Terraform shows a diff. Moving a
+  restricted server to a per-user strategy or to edge routing needs an
+  explicit `named_callers_required = false`. Turning it on needs every
+  granting policy to name its callers first, so apply the policy change
+  before the server's.
+  Needs a platform with ferentin-platform a0215aec7. `ferentin_mcp_server_from_card`
+  does not take the setting: a card import has no callers.
 - **Keyless Google access for Google-hosted MCP servers**
   (ferentin-net/ferentin-platform#3589). Needs a platform with keyless Google
   identities enabled, and a catalog entry that offers them.
@@ -18,10 +37,9 @@ the provider adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
     the servers and callers it pauses, until `confirm_privileged_change` is
     set. Every update sends If-Match.
   - **`ferentin_mcp_server`**: `upstream_auth_strategy = "google_wif"`, with
-    `gcp_workload_identity_id`, `google_wif_callers` (read at create only;
-    a later change is refused at plan) and the computed
-    `google_wif_test_required`. Moving an existing server onto `google_wif`
-    replaces it.
+    `gcp_workload_identity_id`, `callers` (see named callers below) and the
+    computed `google_wif_test_required`. Moving an existing server onto
+    `google_wif` replaces it.
   - **`data.ferentin_gcp_workload_identity_test`** and
     **`data.ferentin_mcp_server_google_wif_test`** run the token chain and
     name the failing step; a pass resumes paused servers.

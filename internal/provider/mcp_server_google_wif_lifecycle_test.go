@@ -20,9 +20,10 @@ const fakeWifServerID = "7e2a1b3c-4d5e-4f6a-8b7c-9d0e1f2a3b4c"
 // keeps an absent field, moving off google_wif clears the identity and the
 // pause, and the callers are read at create and never returned.
 type fakeWifServers struct {
-	mu      sync.Mutex
-	server  map[string]any
-	lastPut map[string]any
+	mu       sync.Mutex
+	server   map[string]any
+	lastPost map[string]any
+	lastPut  map[string]any
 }
 
 func (f *fakeWifServers) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -36,11 +37,16 @@ func (f *fakeWifServers) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPost && r.URL.Path == base:
 		var body map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.lastPost = body
 		f.server = map[string]any{"id": fakeWifServerID, "tenant_id": fixtureTenantID, "version": 0, "enabled": true}
 		for k, v := range body {
-			if k != "env" && k != "google_wif_callers" {
+			if k != "env" && k != "callers" {
 				f.server[k] = v
 			}
+		}
+		// The platform's default: on for google_wif, off for every other strategy.
+		if _, set := body["named_callers_required"]; !set {
+			f.server["named_callers_required"] = body["upstream_auth_strategy"] == "google_wif"
 		}
 		if body["upstream_auth_strategy"] == "google_wif" {
 			f.server["google_wif_test_required"] = true
@@ -111,7 +117,7 @@ func TestMCPServer_GoogleWifLifecycle(t *testing.T) {
   name                     = "` + name + `"
   upstream_auth_strategy   = "google_wif"
   gcp_workload_identity_id = "` + fakeGCPIdentityID + `"
-  google_wif_callers       = ` + callers
+  callers                  = ` + callers
 	}
 	addr := "ferentin_mcp_server.drive"
 	resource.UnitTest(t, resource.TestCase{
@@ -122,7 +128,8 @@ func TestMCPServer_GoogleWifLifecycle(t *testing.T) {
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr(addr, "auth_mode", "agent"),
 					resource.TestCheckResourceAttr(addr, "google_wif_test_required", "true"),
-					resource.TestCheckResourceAttr(addr, "google_wif_callers.#", "2"),
+					resource.TestCheckResourceAttr(addr, "callers.#", "2"),
+					resource.TestCheckResourceAttr(addr, "named_callers_required", "true"),
 				),
 			},
 			{
@@ -161,9 +168,211 @@ func TestMCPServer_GoogleWifLifecycle(t *testing.T) {
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckResourceAttr(addr, "server_id", fakeWifServerID),
 					resource.TestCheckNoResourceAttr(addr, "gcp_workload_identity_id"),
-					resource.TestCheckNoResourceAttr(addr, "google_wif_callers"),
+					resource.TestCheckNoResourceAttr(addr, "callers"),
+					// static_bearer is a shared credential too, so the setting stays on.
+					resource.TestCheckResourceAttr(addr, "named_callers_required", "true"),
 					resource.TestCheckNoResourceAttr(addr, "google_wif_test_required"),
 				),
+			},
+		},
+	})
+}
+
+// A static_bearer server that admits only named callers (ferentin-platform#3600):
+// the create sends the setting and the callers, an unrelated edit leaves the
+// setting out, and turning it off sends it.
+func TestMCPServer_NamedCallersLifecycle(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	for _, k := range []string{"FERENTIN_ENDPOINT", "FERENTIN_TOKEN", "FERENTIN_PROFILE", "FERENTIN_TENANT_ID",
+		"FERENTIN_CLIENT_ID", "FERENTIN_CLIENT_SECRET", "FERENTIN_INSECURE_SKIP_VERIFY"} {
+		t.Setenv(k, "")
+	}
+	fake := &fakeWifServers{}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+
+	bearer := func(name, extra string) string {
+		return `
+  name                   = "` + name + `"
+  upstream_auth_strategy = "static_bearer"
+  bearer_token           = "t0ken"` + extra
+	}
+	addr := "ferentin_mcp_server.drive"
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: wifServerConfig(srv.URL, bearer("reports", `
+  named_callers_required = true
+  callers                = ["fc_a"]`)),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(addr, "named_callers_required", "true"),
+					resource.TestCheckResourceAttr(addr, "callers.#", "1"),
+					func(_ *terraform.State) error {
+						fake.mu.Lock()
+						defer fake.mu.Unlock()
+						if fake.lastPost["named_callers_required"] != true {
+							return fmt.Errorf("create did not send the setting: %v", fake.lastPost)
+						}
+						if c, _ := fake.lastPost["callers"].([]any); len(c) != 1 || c[0] != "fc_a" {
+							return fmt.Errorf("create did not send the callers: %v", fake.lastPost)
+						}
+						return nil
+					},
+				),
+			},
+			{
+				Config: wifServerConfig(srv.URL, bearer("reports-2", `
+  named_callers_required = true
+  callers                = ["fc_a"]`)),
+				Check: func(_ *terraform.State) error {
+					fake.mu.Lock()
+					defer fake.mu.Unlock()
+					if _, sent := fake.lastPut["named_callers_required"]; sent {
+						return fmt.Errorf("an unrelated edit sent the setting: %v", fake.lastPut)
+					}
+					if _, sent := fake.lastPut["callers"]; sent {
+						return fmt.Errorf("an update sent callers, which the platform does not take: %v", fake.lastPut)
+					}
+					return nil
+				},
+			},
+			{
+				Config: wifServerConfig(srv.URL, bearer("reports-2", `
+  named_callers_required = true
+  callers                = ["fc_a", "fc_b"]`)),
+				ExpectError: regexp.MustCompile(`Callers are set at create only`),
+			},
+			{
+				Config: wifServerConfig(srv.URL, bearer("reports-2", `
+  named_callers_required = false`)),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(addr, "named_callers_required", "false"),
+					func(_ *terraform.State) error {
+						fake.mu.Lock()
+						defer fake.mu.Unlock()
+						if fake.lastPut["named_callers_required"] != false {
+							return fmt.Errorf("turning it off did not send it: %v", fake.lastPut)
+						}
+						return nil
+					},
+				),
+			},
+		},
+	})
+}
+
+func namedCallersTestEnv(t *testing.T) (*fakeWifServers, *httptest.Server) {
+	t.Setenv("HOME", t.TempDir())
+	for _, k := range []string{"FERENTIN_ENDPOINT", "FERENTIN_TOKEN", "FERENTIN_PROFILE", "FERENTIN_TENANT_ID",
+		"FERENTIN_CLIENT_ID", "FERENTIN_CLIENT_SECRET", "FERENTIN_INSECURE_SKIP_VERIFY"} {
+		t.Setenv(k, "")
+	}
+	fake := &fakeWifServers{}
+	return fake, httptest.NewServer(fake)
+}
+
+func lastPutSent(fake *fakeWifServers, key string, want any) resource.TestCheckFunc {
+	return func(_ *terraform.State) error {
+		fake.mu.Lock()
+		defer fake.mu.Unlock()
+		if got, sent := fake.lastPut[key]; !sent || got != want {
+			return fmt.Errorf("the update sent %s=%v (sent=%v), want %v: %v", key, got, sent, want, fake.lastPut)
+		}
+		return nil
+	}
+}
+
+// A google_wif server turned off outside Terraform, with callers in config and
+// the setting unset, shows a diff and is turned back on.
+func TestMCPServer_NamedCallersDriftIsRestored(t *testing.T) {
+	fake, srv := namedCallersTestEnv(t)
+	defer srv.Close()
+	cfg := wifServerConfig(srv.URL, `
+  name                     = "drive-reports"
+  upstream_auth_strategy   = "google_wif"
+  gcp_workload_identity_id = "`+fakeGCPIdentityID+`"
+  callers                  = ["fc_a"]`)
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{Config: cfg},
+			{
+				PreConfig: func() {
+					fake.mu.Lock()
+					defer fake.mu.Unlock()
+					fake.server["named_callers_required"] = false
+				},
+				Config:             cfg,
+				PlanOnly:           true,
+				ExpectNonEmptyPlan: true,
+			},
+			{
+				Config: cfg,
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("ferentin_mcp_server.drive", "named_callers_required", "true"),
+					lastPutSent(fake, "named_callers_required", true),
+				),
+			},
+		},
+	})
+}
+
+// Turning the setting on in place sends it; moving a restricted server off the
+// shared-credential strategies without turning it off is refused at plan; and
+// a replacement that would drop the restriction must name callers.
+func TestMCPServer_NamedCallersInPlace(t *testing.T) {
+	fake, srv := namedCallersTestEnv(t)
+	defer srv.Close()
+	bearer := func(extra string) string {
+		return wifServerConfig(srv.URL, `
+  name                   = "reports"
+  upstream_auth_strategy = "static_bearer"
+  bearer_token           = "t0ken"`+extra)
+	}
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{Config: bearer(`
+  named_callers_required = false`)},
+			{
+				Config: bearer(`
+  named_callers_required = true`),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("ferentin_mcp_server.drive", "named_callers_required", "true"),
+					lastPutSent(fake, "named_callers_required", true),
+				),
+			},
+			{
+				// Unset now: the server keeps the setting it has.
+				Config:   bearer(""),
+				PlanOnly: true,
+			},
+			{
+				Config: wifServerConfig(srv.URL, `
+  name                   = "reports"
+  upstream_auth_strategy = "oauth2_user"`),
+				ExpectError: regexp.MustCompile(`Turn named callers off first`),
+			},
+			{
+				// A new provider_id replaces the server; the replacement would be a
+				// static_bearer server admitting any caller unless it names callers.
+				Config: fmt.Sprintf(`
+provider "ferentin" {
+  endpoint  = %q
+  token     = "test-token"
+  tenant_id = %q
+}
+
+resource "ferentin_mcp_server" "drive" {
+  provider_id            = %q
+  endpoint               = "https://drivemcp.googleapis.com/mcp/v1"
+  name                   = "reports"
+  upstream_auth_strategy = "static_bearer"
+  bearer_token           = "t0ken"
+}
+`, srv.URL, fixtureTenantID, fakeSheetsProvider),
+				ExpectError: regexp.MustCompile(`Missing callers`),
 			},
 		},
 	})

@@ -183,7 +183,7 @@ resource "ferentin_mcp_server" "drive" {
 
   # Read at create only: the platform writes them into an MCP policy of the
   # server's own, which grants only the read tools the catalog card names.
-  google_wif_callers = [ferentin_ai_agent.reports.client_id]
+  callers = [ferentin_ai_agent.reports.client_id]
 
   # Scopes default to the card's (drive.readonly). To ask for fewer or other
   # card scopes, set upstream_scopes_override, within scope_ceiling.

@@ -156,6 +156,7 @@ resource "ferentin_mcp_server" "drive_reports" {
   upstream_auth_strategy   = "google_wif"
   gcp_workload_identity_id = "66666666-6666-6666-6666-666666666666" # ferentin_gcp_workload_identity.<name>.identity_id
 
-  # Read at create only; later changes go in the server's own MCP policy.
-  google_wif_callers = ["fc_drive_reports_agent"] # ferentin_ai_agent.<name>.client_id
+  # Admits only named service accounts (on by default for google_wif). Read at
+  # create only; later changes go in the server's own MCP policy.
+  callers = ["fc_drive_reports_agent"] # ferentin_ai_agent.<name>.client_id
 }

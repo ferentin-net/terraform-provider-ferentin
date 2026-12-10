@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	fwresource "github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
@@ -311,20 +312,43 @@ resource "ferentin_mcp_server" "drive" {
 		name, body string
 		want       *regexp.Regexp
 	}{
-		{"no identity or callers", `endpoint = "https://drivemcp.googleapis.com/mcp/v1"
-  upstream_auth_strategy = "google_wif"`, regexp.MustCompile(`(?s)Missing Google identity.*Missing callers`)},
+		{"no identity", `endpoint = "https://drivemcp.googleapis.com/mcp/v1"
+  upstream_auth_strategy = "google_wif"
+  callers                = ["fc_reporting"]`, regexp.MustCompile(`Missing Google identity`)},
+		{"no callers: google_wif admits only named callers by default", `endpoint = "https://drivemcp.googleapis.com/mcp/v1"
+  upstream_auth_strategy   = "google_wif"
+  gcp_workload_identity_id = "` + fakeGCPIdentityID + `"`, regexp.MustCompile(`Missing callers`)},
 		{"an endpoint off googleapis.com", `endpoint = "https://drive.example.com/mcp"
   upstream_auth_strategy   = "google_wif"
   gcp_workload_identity_id = "` + fakeGCPIdentityID + `"
-  google_wif_callers       = ["fc_reporting"]`, regexp.MustCompile(`Not a Google MCP endpoint`)},
+  callers                  = ["fc_reporting"]`, regexp.MustCompile(`Not a Google MCP endpoint`)},
 		{"edge-routed", `endpoint = "https://drivemcp.googleapis.com/mcp/v1"
   upstream_auth_strategy   = "google_wif"
   gcp_workload_identity_id = "` + fakeGCPIdentityID + `"
-  google_wif_callers       = ["fc_reporting"]
+  callers                  = ["fc_reporting"]
   deployment_mode          = "edge_routed"`, regexp.MustCompile(`never edge-routed`)},
-		{"callers on another strategy", `endpoint = "https://drivemcp.googleapis.com/mcp/v1"
+		{"callers without the setting", `endpoint = "https://mcp.example.com/mcp"
+  upstream_auth_strategy = "static_bearer"
+  bearer_token           = "t0ken"
+  callers                = ["fc_reporting"]`, regexp.MustCompile(`Callers without named callers`)},
+		{"callers with the setting off", `endpoint = "https://drivemcp.googleapis.com/mcp/v1"
+  upstream_auth_strategy   = "google_wif"
+  gcp_workload_identity_id = "` + fakeGCPIdentityID + `"
+  named_callers_required   = false
+  callers                  = ["fc_reporting"]`, regexp.MustCompile(`Callers without named callers`)},
+		{"the setting on a per-user strategy", `endpoint = "https://mcp.example.com/mcp"
   upstream_auth_strategy = "oauth2_user"
-  google_wif_callers     = ["fc_reporting"]`, regexp.MustCompile(`only for upstream_auth_strategy = "google_wif"`)},
+  named_callers_required = true`, regexp.MustCompile(`Not a shared credential`)},
+		{"the setting on an edge-routed server", `endpoint = "http://10.0.0.5:8080/mcp"
+  upstream_auth_strategy = "static_bearer"
+  bearer_token           = "t0ken"
+  deployment_mode        = "edge_routed"
+  edge_site_id           = "site-a"
+  named_callers_required = true`, regexp.MustCompile(`Not on an edge-routed server`)},
+		{"the setting on at create needs callers", `endpoint = "https://drivemcp.googleapis.com/mcp/v1"
+  upstream_auth_strategy = "static_bearer"
+  bearer_token           = "t0ken"
+  named_callers_required = true`, regexp.MustCompile(`Missing callers`)},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -336,21 +360,34 @@ resource "ferentin_mcp_server" "drive" {
 	}
 }
 
-func TestGoogleWifCallersRefused(t *testing.T) {
+func TestNamedCallersOnUpdate(t *testing.T) {
 	list := func(v ...string) types.List { return stringSliceToList(&v) }
-	wif, bearer := types.StringValue("google_wif"), types.StringValue("static_bearer")
 	ctx := t.Context()
-	if googleWifCallersRefused(ctx, wif, types.ListNull(types.StringType), list("a")) {
-		t.Error("an imported server (no callers in state) must take the configured callers without a change")
+	refused := func(state, plan MCPServerResourceModel) bool {
+		resp := &fwresource.ModifyPlanResponse{}
+		// Configured, so the unconfigured-setting planning is not under test here.
+		namedCallersOnUpdate(ctx, state, plan, plan.NamedCallersRequired, resp)
+		return resp.Diagnostics.HasError()
 	}
-	if googleWifCallersRefused(ctx, wif, list("a", "b"), list("b", "a", "a")) {
+	model := func(named types.Bool, callers types.List) MCPServerResourceModel {
+		return MCPServerResourceModel{NamedCallersRequired: named, Callers: callers}
+	}
+	on, off := types.BoolValue(true), types.BoolValue(false)
+	none := types.ListNull(types.StringType)
+	if refused(model(on, none), model(on, list("a"))) {
+		t.Error("an imported restricted server (no callers in state) must take the configured callers without a change")
+	}
+	if !refused(model(off, none), model(on, list("a"))) {
+		t.Error("callers cannot restrict an existing server: the update never reads them")
+	}
+	if refused(model(on, list("a", "b")), model(on, list("b", "a", "a"))) {
 		t.Error("the same callers in another order are not a change: the platform keeps a set")
 	}
-	if !googleWifCallersRefused(ctx, wif, list("a"), list("a", "b")) {
+	if !refused(model(on, list("a")), model(on, list("a", "b"))) {
 		t.Error("an added caller must be refused: the API would ignore it")
 	}
-	if googleWifCallersRefused(ctx, bearer, list("a"), types.ListNull(types.StringType)) {
-		t.Error("moving off google_wif drops the callers, which the platform allows")
+	if refused(model(on, list("a")), model(on, none)) {
+		t.Error("removing callers from the config changes nothing upstream")
 	}
 	if !googleWifMoveNeedsReplace(types.StringValue("oauth2_user"), types.StringValue("google_wif")) {
 		t.Error("moving an existing server onto google_wif must replace it")

@@ -15,6 +15,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
@@ -93,12 +94,16 @@ type MCPServerResourceModel struct {
 	UpstreamScopesOverride types.String `tfsdk:"upstream_scopes_override"`
 
 	// Keyless Google access (ferentin-platform#3589): only meaningful when
-	// upstream_auth_strategy = "google_wif". GoogleWifCallers is read at create
-	// only (the platform writes it into the server's own MCP policy and never
-	// returns it), so state keeps the configured value.
+	// upstream_auth_strategy = "google_wif".
 	GcpWorkloadIdentityID types.String `tfsdk:"gcp_workload_identity_id"`
-	GoogleWifCallers      types.List   `tfsdk:"google_wif_callers"`
 	GoogleWifTestRequired types.Bool   `tfsdk:"google_wif_test_required"`
+
+	// Named callers (ferentin-platform#3600), on any shared-credential
+	// strategy. Callers is read at create only (the platform writes it into
+	// the server's own MCP policy and never returns it), so state keeps the
+	// configured value.
+	NamedCallersRequired types.Bool `tfsdk:"named_callers_required"`
+	Callers              types.List `tfsdk:"callers"`
 
 	// Computed-only: ProviderAuthType is inferred by the platform from the
 	// upstream_auth_strategy + provider config; not user-settable through this
@@ -157,6 +162,7 @@ func (r *MCPServerResource) ConfigValidators(_ context.Context) []resource.Confi
 		),
 		mcpServerEndpointValidator{},
 		mcpServerGoogleWifValidator{},
+		mcpServerNamedCallersValidator{},
 	}
 }
 
@@ -291,7 +297,7 @@ func (r *MCPServerResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 					"`none`, `oauth2_user`, `cc_federated`, `custom_headers`, `static_bearer`, " +
 					"`ema_federated`, `ema_ferentin`, `google_wif`.\n\n" +
 					"`google_wif` is keyless access to a Google-hosted MCP server from the platform catalog, through " +
-					"a `ferentin_gcp_workload_identity`: set `gcp_workload_identity_id` and `google_wif_callers`. " +
+					"a `ferentin_gcp_workload_identity`: set `gcp_workload_identity_id` and `callers`. " +
 					"It is chosen at create only; an existing server cannot move onto it.",
 				Optional: true,
 				Computed: true,
@@ -450,16 +456,39 @@ func (r *MCPServerResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 				Optional: true,
 				Computed: true,
 			},
-			"google_wif_callers": schema.ListAttribute{
+			"named_callers_required": schema.BoolAttribute{
+				MarkdownDescription: "Only named service accounts may call this server (ferentin-platform#3600). Its " +
+					"upstream credential is shared by every caller, so the upstream cannot tell callers apart and the " +
+					"MCP policy is the only per-caller control. When true, every enabled policy granting the server must " +
+					"name its callers (`client_id` equals or in), and every call must come from one of them with a " +
+					"client-credentials token; a person's session and a platform system client are refused.\n\n" +
+					"Valid only with `upstream_auth_strategy` `google_wif`, `cc_federated`, `static_bearer` or " +
+					"`custom_headers`, and never on an edge-routed server. Defaults to true for `google_wif` and false " +
+					"otherwise. A `google_wif` server whose identity is in `domain_delegation` mode cannot turn it off.\n\n" +
+					"On create, true needs `callers`. On an existing server, turning it on is refused while any enabled, " +
+					"enforcing policy that grants the server (deny and `report_only` ones do not) does not name its " +
+					"callers, so apply the policy change first: a `ferentin_mcp_policy` that grants the server depends " +
+					"on it and is applied after it. Turning it off needs `policy:rw`, and is required before moving a " +
+					"restricted server to a per-user strategy or to edge routing.\n\n" +
+					"Left unset, it is planned true for a `google_wif` server and whenever `callers` is set, so a " +
+					"server turned off outside Terraform shows a diff. Otherwise unset keeps what the server has.",
+				Optional: true,
+				Computed: true,
+				PlanModifiers: []planmodifier.Bool{
+					boolplanmodifier.UseNonNullStateForUnknown(),
+				},
+			},
+			"callers": schema.ListAttribute{
 				MarkdownDescription: "The client ids of the service accounts this server admits, for example " +
 					"`ferentin_ai_agent.<name>.client_id` of an agent with `grant_types = [\"client_credentials\"]`. " +
-					"Required when `upstream_auth_strategy = \"google_wif\"`. Each must be an active client of the " +
-					"tenant whose only grant is `client_credentials`, so no person's session reaches the shared " +
-					"Google identity. At most 20.\n\n" +
+					"Required on create when `named_callers_required` is true (the `google_wif` default), and refused " +
+					"when it is false. Each must be an active client of the tenant whose only grant is " +
+					"`client_credentials`, so no person's session reaches the shared credential. At most 20.\n\n" +
 					"**Read at create only.** The platform writes the callers into an MCP policy of the server's own, " +
-					"named `Keyless Google callers: <name> (<id prefix>)`, which grants only the read tools the catalog " +
-					"card names. To change who may call the server later, edit that policy; changing this list on an " +
-					"existing server is refused at plan. The create needs `policy:rw` as well as `mcp:servers:rw`.",
+					"named `Named callers: <name> (<id prefix>)`. For `google_wif` that policy grants only the read " +
+					"tools the catalog card names. To change who may call the server later, edit that policy; changing " +
+					"this list on an existing server is refused at plan. The create needs `policy:rw` as well as " +
+					"`mcp:servers:rw`.",
 				Optional:    true,
 				ElementType: types.StringType,
 				Validators: []validator.List{
@@ -579,7 +608,7 @@ func (r *MCPServerResource) Create(ctx context.Context, req resource.CreateReque
 	// values forward so TF doesn't report "inconsistent result after apply".
 	state.BearerToken = plan.BearerToken
 	state.Env = plan.Env
-	state.GoogleWifCallers = plan.GoogleWifCallers
+	state.Callers = plan.Callers
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
@@ -609,7 +638,7 @@ func (r *MCPServerResource) Read(ctx context.Context, req resource.ReadRequest, 
 	// arrives from the wire post platform#856 and the mapper populates it.
 	refreshed.BearerToken = state.BearerToken
 	refreshed.Env = state.Env
-	refreshed.GoogleWifCallers = state.GoogleWifCallers
+	refreshed.Callers = state.Callers
 	resp.Diagnostics.Append(resp.State.Set(ctx, &refreshed)...)
 }
 
@@ -631,6 +660,13 @@ func (r *MCPServerResource) Update(ctx context.Context, req resource.UpdateReque
 		return
 	}
 	omitUnchangedGoogleWifFields(&body, state, plan)
+	// Sent only when it changes: the platform reads its absence as "leave it",
+	// and turning it off needs policy:rw, which an unrelated edit must not.
+	if !plan.NamedCallersRequired.IsNull() && !plan.NamedCallersRequired.IsUnknown() &&
+		!plan.NamedCallersRequired.Equal(state.NamedCallersRequired) {
+		v := plan.NamedCallersRequired.ValueBool()
+		body.NamedCallersRequired = &v
+	}
 	// Write-only, so the plan holds null: read it from config.
 	var ack types.Bool
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("acknowledge_subject_rekey"), &ack)...)
@@ -653,7 +689,7 @@ func (r *MCPServerResource) Update(ctx context.Context, req resource.UpdateReque
 	// flows from the wire post platform#856.
 	refreshed.BearerToken = plan.BearerToken
 	refreshed.Env = plan.Env
-	refreshed.GoogleWifCallers = plan.GoogleWifCallers
+	refreshed.Callers = plan.Callers
 	resp.Diagnostics.Append(resp.State.Set(ctx, &refreshed)...)
 }
 
@@ -796,9 +832,10 @@ func (m *MCPServerResourceModel) toCreateBody(ctx context.Context) (adminapi.MCP
 		return body, err
 	}
 	body.GcpWorkloadIdentityId = gcp
-	if !m.GoogleWifCallers.IsNull() && !m.GoogleWifCallers.IsUnknown() {
-		callers := stringListToSDK(ctx, m.GoogleWifCallers)
-		body.GoogleWifCallers = &callers
+	setBoolPtr(m.NamedCallersRequired, &body.NamedCallersRequired)
+	if !m.Callers.IsNull() && !m.Callers.IsUnknown() {
+		callers := stringListToSDK(ctx, m.Callers)
+		body.Callers = &callers
 	}
 	return body, nil
 }
@@ -1008,8 +1045,9 @@ func mcpServerToModel(tenantID string, srv *adminapi.MCPServer) MCPServerResourc
 		m.GcpWorkloadIdentityID = types.StringNull()
 	}
 	m.GoogleWifTestRequired = boolPtrOrDefault(srv.GoogleWifTestRequired)
-	// google_wif_callers is never returned; the handlers carry it forward.
-	m.GoogleWifCallers = types.ListNull(types.StringType)
+	m.NamedCallersRequired = boolPtrOrDefault(srv.NamedCallersRequired)
+	// callers is never returned; the handlers carry it forward.
+	m.Callers = types.ListNull(types.StringType)
 
 	return m
 }

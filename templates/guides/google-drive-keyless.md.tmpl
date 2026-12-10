@@ -99,12 +99,12 @@ resource "ferentin_mcp_server" "drive" {
 
   upstream_auth_strategy   = "google_wif"
   gcp_workload_identity_id = ferentin_gcp_workload_identity.drive.identity_id
-  google_wif_callers       = [ferentin_ai_agent.reports.client_id]
+  callers                  = [ferentin_ai_agent.reports.client_id]
 }
 ```
 
 - `endpoint` must be the catalog's own Google URL. The token goes nowhere else.
-- The create writes an MCP policy of the server's own, `Keyless Google callers: google-drive-reports (<id prefix>)`. It admits only the agents in `google_wif_callers`, and only to the read tools the catalog names. Write tools stay off even if Google adds new ones.
+- The server admits only named service accounts (`named_callers_required`, on by default for `google_wif`; it cannot be turned off while the identity is in `domain_delegation` mode). The create writes an MCP policy of the server's own, `Named callers: google-drive-reports (<id prefix>)`. It admits only the agents in `callers`, and only to the read tools the catalog names. Write tools stay off even if Google adds new ones.
 - The server asks Google for the catalog's default scopes (`drive.readonly`). Set `upstream_scopes_override` to ask for other catalog scopes within the identity's ceiling.
 
 ## 6. Test, which also resumes the server
@@ -146,7 +146,7 @@ Each plan runs the tests again and mints a token, which is never returned. The s
 
 - **Narrowing** the identity's `scope_ceiling` or `allowed_provider_ids` applies at once.
 - **Privileged changes** pause every server using the identity until its test passes again: the provider, the audience override, the service account, the mode, the robot user, an added scope or an added catalog entry. The plan refuses them and lists the servers and agents affected until you set `confirm_privileged_change = true`. Remove it after the apply.
-- **Who may call** a server is its own MCP policy after create. Edit that policy (import it as a `ferentin_mcp_policy` to manage it here); changing `google_wif_callers` on an existing server is refused at plan.
+- **Who may call** a server is its own MCP policy after create. Edit that policy (import it as a `ferentin_mcp_policy` to manage it here); changing `callers` on an existing server is refused at plan. Every enabled, enforcing policy that grants the server (deny and `report_only` ones do not) must name its callers, or the platform refuses the policy.
 - **Docs, Sheets and Slides** can share the identity: add their catalog entries to `allowed_provider_ids` (a privileged change), their scopes to the ceiling and the delegation, and one server for each.
 - **One folder** rather than everything the robot user can see: narrow the server with [Data Access Controls](data-access-controls.md).
 

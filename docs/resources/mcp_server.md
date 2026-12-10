@@ -183,8 +183,9 @@ resource "ferentin_mcp_server" "drive_reports" {
   upstream_auth_strategy   = "google_wif"
   gcp_workload_identity_id = "66666666-6666-6666-6666-666666666666" # ferentin_gcp_workload_identity.<name>.identity_id
 
-  # Read at create only; later changes go in the server's own MCP policy.
-  google_wif_callers = ["fc_drive_reports_agent"] # ferentin_ai_agent.<name>.client_id
+  # Admits only named service accounts (on by default for google_wif). Read at
+  # create only; later changes go in the server's own MCP policy.
+  callers = ["fc_drive_reports_agent"] # ferentin_ai_agent.<name>.client_id
 }
 ```
 
@@ -206,6 +207,9 @@ resource "ferentin_mcp_server" "drive_reports" {
 **WriteOnly** (Terraform 1.11+): sent on the update it is configured for, never stored in state, and ignored on create and on any update that does not change the issuer. Remove it once the change is applied, so a later issuer change is a deliberate decision again.
 - `auth_mode` (String) Whether upstream credentials are agent-bound (`agent` — one tenant-shared credential, no per-user binding) or user-bound (`user` — per-user OAuth with per-identity credential binding). Resolved at plan time: the provider auto-selects `agent` for non-interactive strategies (`static_bearer`, `custom_headers`, `cc_federated`, `google_wif`) to satisfy the platform's mig 845 invariant; interactive strategies (`oauth2_user`, `ema_*`) leave the value null and let the platform infer. Set explicitly to override. Allowed: `agent`, `user`.
 - `bearer_token` (String, Sensitive) Bearer token to forward to the upstream MCP when `upstream_auth_strategy = "static_bearer"`. Sugar for `env = { BEARER_TOKEN = ... }` — the common case where the upstream wants a single token in the `Authorization` header. Mutually exclusive with `env`. Sensitive — redacted in logs and plan output.
+- `callers` (List of String) The client ids of the service accounts this server admits, for example `ferentin_ai_agent.<name>.client_id` of an agent with `grant_types = ["client_credentials"]`. Required on create when `named_callers_required` is true (the `google_wif` default), and refused when it is false. Each must be an active client of the tenant whose only grant is `client_credentials`, so no person's session reaches the shared credential. At most 20.
+
+**Read at create only.** The platform writes the callers into an MCP policy of the server's own, named `Named callers: <name> (<id prefix>)`. For `google_wif` that policy grants only the read tools the catalog card names. To change who may call the server later, edit that policy; changing this list on an existing server is refused at plan. The create needs `policy:rw` as well as `mcp:servers:rw`.
 - `cc_federated_audience_override` (String) Per-server `audience` value sent at mint time. Narrows the workload OAuth client's `default_audience` for just this server. Only meaningful with `cc_federated`.
 - `cc_federated_resource_override` (String) Per-server RFC 8707 `resource` value. Narrows the workload OAuth client's `default_resource` for just this server. Only meaningful with `cc_federated`.
 - `cc_federated_scopes_override` (String) Per-server space-delimited scopes. Narrows the workload OAuth client's `default_scopes` for just this server. Only meaningful with `cc_federated`.
@@ -220,18 +224,22 @@ resource "ferentin_mcp_server" "drive_reports" {
 - `enabled_scopes` (List of String) Allowlist of MCP scopes this server is permitted to use. Restricts the provider's full scope catalog to what this tenant's policies allow.
 - `env` (Map of String, Sensitive) Plain-text upstream credentials. Values are string-only — these are env-var assignments, not arbitrary structured data. Use `bearer_token` instead for the common single-token case. For `ema_federated` / `ema_ferentin`, the resource client secret paired with `ema_resource_client_id` goes here as `ema_resource_client_secret`. Encrypted server-side at rest; sensitive — redacted in logs and plan output.
 - `gcp_workload_identity_id` (String) The `ferentin_gcp_workload_identity` (its `identity_id`) the server mints Google tokens through. Required when `upstream_auth_strategy = "google_wif"`; refused otherwise. The identity must list this server's catalog provider in `allowed_provider_ids`, and its mode must be one the catalog card offers. Attaching or switching the identity pauses the server until `data.ferentin_mcp_server_google_wif_test` passes.
-- `google_wif_callers` (List of String) The client ids of the service accounts this server admits, for example `ferentin_ai_agent.<name>.client_id` of an agent with `grant_types = ["client_credentials"]`. Required when `upstream_auth_strategy = "google_wif"`. Each must be an active client of the tenant whose only grant is `client_credentials`, so no person's session reaches the shared Google identity. At most 20.
-
-**Read at create only.** The platform writes the callers into an MCP policy of the server's own, named `Keyless Google callers: <name> (<id prefix>)`, which grants only the read tools the catalog card names. To change who may call the server later, edit that policy; changing this list on an existing server is refused at plan. The create needs `policy:rw` as well as `mcp:servers:rw`.
 - `health_check_url` (String) Optional custom health-check URL.
 - `icon` (String) Icon identifier (Lucide / Simple Icons name) for console rendering.
+- `named_callers_required` (Boolean) Only named service accounts may call this server (ferentin-platform#3600). Its upstream credential is shared by every caller, so the upstream cannot tell callers apart and the MCP policy is the only per-caller control. When true, every enabled policy granting the server must name its callers (`client_id` equals or in), and every call must come from one of them with a client-credentials token; a person's session and a platform system client are refused.
+
+Valid only with `upstream_auth_strategy` `google_wif`, `cc_federated`, `static_bearer` or `custom_headers`, and never on an edge-routed server. Defaults to true for `google_wif` and false otherwise. A `google_wif` server whose identity is in `domain_delegation` mode cannot turn it off.
+
+On create, true needs `callers`. On an existing server, turning it on is refused while any enabled, enforcing policy that grants the server (deny and `report_only` ones do not) does not name its callers, so apply the policy change first: a `ferentin_mcp_policy` that grants the server depends on it and is applied after it. Turning it off needs `policy:rw`, and is required before moving a restricted server to a per-user strategy or to edge routing.
+
+Left unset, it is planned true for a `google_wif` server and whenever `callers` is set, so a server turned off outside Terraform shows a diff. Otherwise unset keeps what the server has.
 - `priority` (Number) Routing priority (lower is higher).
 - `tags` (Map of String) Free-form key-value tags for organization and `for_each` filtering.
 - `tenant_id` (String) Tenant UUID. Defaults to the provider-level value.
 - `transport_type` (String) MCP transport type. Allowed: `sse`, `stdio_tunnel`, `streamable_http`. Defaults to the provider catalog entry.
 - `upstream_auth_strategy` (String) Strategy for authenticating to the upstream MCP server. Allowed: `none`, `oauth2_user`, `cc_federated`, `custom_headers`, `static_bearer`, `ema_federated`, `ema_ferentin`, `google_wif`.
 
-`google_wif` is keyless access to a Google-hosted MCP server from the platform catalog, through a `ferentin_gcp_workload_identity`: set `gcp_workload_identity_id` and `google_wif_callers`. It is chosen at create only; an existing server cannot move onto it.
+`google_wif` is keyless access to a Google-hosted MCP server from the platform catalog, through a `ferentin_gcp_workload_identity`: set `gcp_workload_identity_id` and `callers`. It is chosen at create only; an existing server cannot move onto it.
 - `upstream_scopes_override` (String) Space-delimited scopes requested from the upstream on a token exchange / mint. Applies to any strategy. For `ema_federated` / `ema_ferentin` this is the resource scope set the ID-JAG is minted for (e.g. `todos.read mcp.access`) and must be configured: it is not discoverable from the upstream.
 
 ### Read-Only
