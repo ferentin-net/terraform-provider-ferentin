@@ -10,7 +10,7 @@ import (
 
 // authModeAutoDefaultPlanModifier surfaces the platform's mig 845
 // invariant in the plan: when upstream_auth_strategy is non-interactive
-// (static_bearer / custom_headers / cc_federated) the platform requires
+// (static_bearer / custom_headers / cc_federated / google_wif) the platform requires
 // auth_mode = "agent" — but if the user omits the attribute, the plan
 // otherwise shows `auth_mode = (known after apply)` (when Computed) or
 // nothing at all (when Optional-only). Operators don't see the value
@@ -78,7 +78,7 @@ func resolveAuthModeDefault(planAuth, strategy types.String) types.String {
 		return planAuth
 	}
 	switch strategy.ValueString() {
-	case "static_bearer", "custom_headers", "cc_federated":
+	case "static_bearer", "custom_headers", "cc_federated", "google_wif":
 		return types.StringValue("agent")
 	default:
 		return planAuth

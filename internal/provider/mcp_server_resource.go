@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/hashicorp/terraform-plugin-framework-validators/listvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/resourcevalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/attr"
@@ -91,6 +92,14 @@ type MCPServerResourceModel struct {
 	// Strategy-neutral scopes requested on a token exchange / mint.
 	UpstreamScopesOverride types.String `tfsdk:"upstream_scopes_override"`
 
+	// Keyless Google access (ferentin-platform#3589): only meaningful when
+	// upstream_auth_strategy = "google_wif". GoogleWifCallers is read at create
+	// only (the platform writes it into the server's own MCP policy and never
+	// returns it), so state keeps the configured value.
+	GcpWorkloadIdentityID types.String `tfsdk:"gcp_workload_identity_id"`
+	GoogleWifCallers      types.List   `tfsdk:"google_wif_callers"`
+	GoogleWifTestRequired types.Bool   `tfsdk:"google_wif_test_required"`
+
 	// Computed-only: ProviderAuthType is inferred by the platform from the
 	// upstream_auth_strategy + provider config; not user-settable through this
 	// input DTO. The response exposes it; v0.1 surfaces it as read-only.
@@ -124,6 +133,7 @@ var (
 	_ resource.ResourceWithConfigure        = (*MCPServerResource)(nil)
 	_ resource.ResourceWithImportState      = (*MCPServerResource)(nil)
 	_ resource.ResourceWithConfigValidators = (*MCPServerResource)(nil)
+	_ resource.ResourceWithModifyPlan       = (*MCPServerResource)(nil)
 )
 
 func (r *MCPServerResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -146,6 +156,7 @@ func (r *MCPServerResource) ConfigValidators(_ context.Context) []resource.Confi
 			path.MatchRoot("env"),
 		),
 		mcpServerEndpointValidator{},
+		mcpServerGoogleWifValidator{},
 	}
 }
 
@@ -278,7 +289,10 @@ func (r *MCPServerResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 			"upstream_auth_strategy": schema.StringAttribute{
 				MarkdownDescription: "Strategy for authenticating to the upstream MCP server. Allowed: " +
 					"`none`, `oauth2_user`, `cc_federated`, `custom_headers`, `static_bearer`, " +
-					"`ema_federated`, `ema_ferentin`.",
+					"`ema_federated`, `ema_ferentin`, `google_wif`.\n\n" +
+					"`google_wif` is keyless access to a Google-hosted MCP server from the platform catalog, through " +
+					"a `ferentin_gcp_workload_identity`: set `gcp_workload_identity_id` and `google_wif_callers`. " +
+					"It is chosen at create only; an existing server cannot move onto it.",
 				Optional: true,
 				Computed: true,
 				Validators: []validator.String{
@@ -292,7 +306,7 @@ func (r *MCPServerResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 						// than kept alongside. Mirrors the enum in the admin API's
 						// snapshot; keep the two in step.
 						"none", "oauth2_user", "cc_federated", "custom_headers",
-						"static_bearer", "ema_federated", "ema_ferentin",
+						"static_bearer", "ema_federated", "ema_ferentin", "google_wif",
 					),
 				},
 			},
@@ -300,7 +314,7 @@ func (r *MCPServerResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 				MarkdownDescription: "Whether upstream credentials are agent-bound (`agent` — one tenant-shared " +
 					"credential, no per-user binding) or user-bound (`user` — per-user OAuth with per-identity " +
 					"credential binding). Resolved at plan time: the provider auto-selects `agent` for " +
-					"non-interactive strategies (`static_bearer`, `custom_headers`, `cc_federated`) to satisfy " +
+					"non-interactive strategies (`static_bearer`, `custom_headers`, `cc_federated`, `google_wif`) to satisfy " +
 					"the platform's mig 845 invariant; interactive strategies (`oauth2_user`, `ema_*`) leave " +
 					"the value null and let the platform infer. Set explicitly to override. Allowed: `agent`, " +
 					"`user`.",
@@ -422,6 +436,45 @@ func (r *MCPServerResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 				},
 			},
 
+			// Keyless Google access — only set these when
+			// upstream_auth_strategy = "google_wif".
+			"gcp_workload_identity_id": schema.StringAttribute{
+				Validators: []validator.String{
+					stringvalidator.RegexMatches(uuidPattern, "must be a lower-case UUID, as identity_id gives it"),
+				},
+				MarkdownDescription: "The `ferentin_gcp_workload_identity` (its `identity_id`) the server mints Google " +
+					"tokens through. Required when `upstream_auth_strategy = \"google_wif\"`; refused otherwise. The " +
+					"identity must list this server's catalog provider in `allowed_provider_ids`, and its mode must be " +
+					"one the catalog card offers. Attaching or switching the identity pauses the server until " +
+					"`data.ferentin_mcp_server_google_wif_test` passes.",
+				Optional: true,
+				Computed: true,
+			},
+			"google_wif_callers": schema.ListAttribute{
+				MarkdownDescription: "The client ids of the service accounts this server admits, for example " +
+					"`ferentin_ai_agent.<name>.client_id` of an agent with `grant_types = [\"client_credentials\"]`. " +
+					"Required when `upstream_auth_strategy = \"google_wif\"`. Each must be an active client of the " +
+					"tenant whose only grant is `client_credentials`, so no person's session reaches the shared " +
+					"Google identity. At most 20.\n\n" +
+					"**Read at create only.** The platform writes the callers into an MCP policy of the server's own, " +
+					"named `Keyless Google callers: <name> (<id prefix>)`, which grants only the read tools the catalog " +
+					"card names. To change who may call the server later, edit that policy; changing this list on an " +
+					"existing server is refused at plan. The create needs `policy:rw` as well as `mcp:servers:rw`.",
+				Optional:    true,
+				ElementType: types.StringType,
+				Validators: []validator.List{
+					listvalidator.SizeBetween(1, 20),
+					listvalidator.UniqueValues(),
+					listvalidator.ValueStringsAre(stringvalidator.LengthBetween(1, 255)),
+				},
+			},
+			"google_wif_test_required": schema.BoolAttribute{
+				MarkdownDescription: "For a `google_wif` server: true while the server is paused until its own Google " +
+					"test passes (`data.ferentin_mcp_server_google_wif_test`). A privileged change to the identity " +
+					"also pauses it; see the identity's `test_required`. Null for every other strategy.",
+				Computed: true,
+			},
+
 			// Computed
 			"server_id": schema.StringAttribute{
 				MarkdownDescription: "Server-generated UUID.",
@@ -526,6 +579,7 @@ func (r *MCPServerResource) Create(ctx context.Context, req resource.CreateReque
 	// values forward so TF doesn't report "inconsistent result after apply".
 	state.BearerToken = plan.BearerToken
 	state.Env = plan.Env
+	state.GoogleWifCallers = plan.GoogleWifCallers
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
@@ -555,6 +609,7 @@ func (r *MCPServerResource) Read(ctx context.Context, req resource.ReadRequest, 
 	// arrives from the wire post platform#856 and the mapper populates it.
 	refreshed.BearerToken = state.BearerToken
 	refreshed.Env = state.Env
+	refreshed.GoogleWifCallers = state.GoogleWifCallers
 	resp.Diagnostics.Append(resp.State.Set(ctx, &refreshed)...)
 }
 
@@ -575,6 +630,7 @@ func (r *MCPServerResource) Update(ctx context.Context, req resource.UpdateReque
 		resp.Diagnostics.AddError("Invalid MCP server config", err.Error())
 		return
 	}
+	omitUnchangedGoogleWifFields(&body, state, plan)
 	// Write-only, so the plan holds null: read it from config.
 	var ack types.Bool
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("acknowledge_subject_rekey"), &ack)...)
@@ -597,6 +653,7 @@ func (r *MCPServerResource) Update(ctx context.Context, req resource.UpdateReque
 	// flows from the wire post platform#856.
 	refreshed.BearerToken = plan.BearerToken
 	refreshed.Env = plan.Env
+	refreshed.GoogleWifCallers = plan.GoogleWifCallers
 	resp.Diagnostics.Append(resp.State.Set(ctx, &refreshed)...)
 }
 
@@ -694,7 +751,7 @@ func (m *MCPServerResourceModel) toCreateBody(ctx context.Context) (adminapi.MCP
 		body.AuthMode = &v
 	} else if !m.UpstreamAuthStrategy.IsNull() && !m.UpstreamAuthStrategy.IsUnknown() {
 		switch m.UpstreamAuthStrategy.ValueString() {
-		case "static_bearer", "custom_headers", "cc_federated":
+		case "static_bearer", "custom_headers", "cc_federated", "google_wif":
 			v := gen.McpServerCreateRequestAuthModeAgent
 			body.AuthMode = &v
 		}
@@ -734,6 +791,15 @@ func (m *MCPServerResourceModel) toCreateBody(ctx context.Context) (adminapi.MCP
 	body.EmaFederatedIdentityProviderId = idp
 	setStringPtr(m.EmaResourceClientID, &body.EmaResourceClientId)
 	setStringPtr(m.UpstreamScopesOverride, &body.UpstreamScopesOverride)
+	gcp, err := m.gcpWorkloadIdentityID()
+	if err != nil {
+		return body, err
+	}
+	body.GcpWorkloadIdentityId = gcp
+	if !m.GoogleWifCallers.IsNull() && !m.GoogleWifCallers.IsUnknown() {
+		callers := stringListToSDK(ctx, m.GoogleWifCallers)
+		body.GoogleWifCallers = &callers
+	}
 	return body, nil
 }
 
@@ -762,7 +828,7 @@ func (m *MCPServerResourceModel) toUpdateBody(ctx context.Context) (adminapi.MCP
 	} else if !m.UpstreamAuthStrategy.IsNull() && !m.UpstreamAuthStrategy.IsUnknown() {
 		// Mirror toCreateBody — same auth_mode/strategy interlock.
 		switch m.UpstreamAuthStrategy.ValueString() {
-		case "static_bearer", "custom_headers", "cc_federated":
+		case "static_bearer", "custom_headers", "cc_federated", "google_wif":
 			v := gen.McpServerUpdateRequestAuthModeAgent
 			body.AuthMode = &v
 		}
@@ -802,7 +868,26 @@ func (m *MCPServerResourceModel) toUpdateBody(ctx context.Context) (adminapi.MCP
 	body.EmaFederatedIdentityProviderId = idp
 	setStringPtr(m.EmaResourceClientID, &body.EmaResourceClientId)
 	setStringPtr(m.UpstreamScopesOverride, &body.UpstreamScopesOverride)
+	gcp, err := m.gcpWorkloadIdentityID()
+	if err != nil {
+		return body, err
+	}
+	body.GcpWorkloadIdentityId = gcp
 	return body, nil
+}
+
+// gcpWorkloadIdentityID parses the optional Google identity FK; nil when unset.
+func (m *MCPServerResourceModel) gcpWorkloadIdentityID() (*openapi_types.UUID, error) {
+	v := m.GcpWorkloadIdentityID
+	if v.IsNull() || v.IsUnknown() || v.ValueString() == "" {
+		return nil, nil
+	}
+	id, err := uuid.Parse(v.ValueString())
+	if err != nil {
+		return nil, fmt.Errorf("gcp_workload_identity_id %q is not a UUID: %w", v.ValueString(), err)
+	}
+	u := openapi_types.UUID(id)
+	return &u, nil
 }
 
 // emaFederatedIdentityProviderID parses the optional EMA identity-provider FK;
@@ -916,6 +1001,15 @@ func mcpServerToModel(tenantID string, srv *adminapi.MCPServer) MCPServerResourc
 	m.EmaResourceClientID = strPtrToTF(srv.EmaResourceClientId)
 	m.HasResourceClientSecret = boolPtrOrDefault(srv.HasResourceClientSecret)
 	m.UpstreamScopesOverride = strPtrToTF(srv.UpstreamScopesOverride)
+
+	if srv.GcpWorkloadIdentityId != nil {
+		m.GcpWorkloadIdentityID = types.StringValue(srv.GcpWorkloadIdentityId.String())
+	} else {
+		m.GcpWorkloadIdentityID = types.StringNull()
+	}
+	m.GoogleWifTestRequired = boolPtrOrDefault(srv.GoogleWifTestRequired)
+	// google_wif_callers is never returned; the handlers carry it forward.
+	m.GoogleWifCallers = types.ListNull(types.StringType)
 
 	return m
 }

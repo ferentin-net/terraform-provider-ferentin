@@ -8,6 +8,25 @@ the provider adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ## [Unreleased]
 
 ### Added
+- **Keyless Google access for Google-hosted MCP servers**
+  (ferentin-net/ferentin-platform#3589). Needs a platform with keyless Google
+  identities enabled, and a catalog entry that offers them.
+  - **`ferentin_gcp_workload_identity`**: a Google identity that Ferentin mints
+    tokens through by Workload Identity Federation, with no Google key. Its
+    `setup` attribute holds what the workload identity pool provider and the
+    IAM binding must name. A privileged change is refused at plan, listing
+    the servers and callers it pauses, until `confirm_privileged_change` is
+    set. Every update sends If-Match.
+  - **`ferentin_mcp_server`**: `upstream_auth_strategy = "google_wif"`, with
+    `gcp_workload_identity_id`, `google_wif_callers` (read at create only;
+    a later change is refused at plan) and the computed
+    `google_wif_test_required`. Moving an existing server onto `google_wif`
+    replaces it.
+  - **`data.ferentin_gcp_workload_identity_test`** and
+    **`data.ferentin_mcp_server_google_wif_test`** run the token chain and
+    name the failing step; a pass resumes paused servers.
+  - The `google-drive-keyless` example and guide: Google Drive from the
+    catalog, read as one Workspace robot user, Google Cloud side included.
 - **`ferentin_usage_policy`**: limits on tokens, dollars and one MCP server's
   units, per minute, day or month (ferentin-net/ferentin-platform#3497,
   #3501), the platform's usage policies (formerly token quota policies). Sets

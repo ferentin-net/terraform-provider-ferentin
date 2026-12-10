@@ -143,3 +143,19 @@ output "todos_resource_secret_stored" {
   description = "Whether the platform holds a resource client secret (the value is never returned)."
   value       = ferentin_mcp_server.todos_ema.has_resource_client_secret
 }
+
+# Keyless Google access (google_wif): Google Drive from the platform catalog,
+# minting Google tokens through a ferentin_gcp_workload_identity. Only the
+# named client_credentials agents may call it, and only the catalog card's
+# read tools. See the google-drive-keyless example for the whole setup.
+resource "ferentin_mcp_server" "drive_reports" {
+  provider_id = "55555555-5555-5555-5555-555555555555" # google-drive in data.ferentin_mcp_providers
+  name        = "google-drive-reports"
+  endpoint    = "https://drivemcp.googleapis.com/mcp/v1"
+
+  upstream_auth_strategy   = "google_wif"
+  gcp_workload_identity_id = "66666666-6666-6666-6666-666666666666" # ferentin_gcp_workload_identity.<name>.identity_id
+
+  # Read at create only; later changes go in the server's own MCP policy.
+  google_wif_callers = ["fc_drive_reports_agent"] # ferentin_ai_agent.<name>.client_id
+}

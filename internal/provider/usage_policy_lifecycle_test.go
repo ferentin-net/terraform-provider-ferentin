@@ -29,7 +29,7 @@ const fakeUsagePolicyID = "5f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
 func (f *fakeUsagePolicies) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	base := "/admin/tenants/" + fixtureTenantID + "/token-quota-policies"
+	base := "/admin/tenants/" + fixtureTenantID + "/usage-policies"
 	item := base + "/" + fakeUsagePolicyID
 	w.Header().Set("Content-Type", "application/json")
 

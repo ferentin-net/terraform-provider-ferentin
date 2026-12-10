@@ -3,7 +3,9 @@ package provider
 import (
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -35,6 +37,7 @@ const examplesVersions = `terraform {
 // given the terraform block it lacks without touching the committed file.
 func TestExamplesValidate(t *testing.T) {
 	tfBin, cliConfig := devOverrideTerraform(t)
+	pluginCache := t.TempDir()
 
 	dirs := exampleDirs(t, filepath.Join("..", "..", "examples"))
 	if len(dirs) == 0 {
@@ -51,11 +54,49 @@ func TestExamplesValidate(t *testing.T) {
 					t.Fatalf("write versions.tf: %v", err)
 				}
 			}
+			// An example that also uses another provider (the Google Cloud half
+			// of google-drive-keyless) needs it installed first; the Ferentin
+			// provider is a dev override and needs no init. This is the one
+			// step here that reaches the registry.
+			if others := otherProviders(t, dir); len(others) > 0 {
+				init := exec.Command(tfBin, "init", "-backend=false", "-input=false", "-no-color")
+				init.Dir = dir
+				init.Env = append(os.Environ(), "TF_CLI_CONFIG_FILE="+cliConfig, "TF_PLUGIN_CACHE_DIR="+pluginCache)
+				if out, err := init.CombinedOutput(); err != nil {
+					t.Fatalf("terraform init for %s (needs %v): %v\n%s", name, others, err, out)
+				}
+			}
 			if out, err := terraformValidate(tfBin, cliConfig, dir); err != nil {
 				t.Errorf("terraform validate failed for %s: %v\n%s", name, err, out)
 			}
 		})
 	}
+}
+
+// providerSource matches a required_providers `source = "..."` line.
+var providerSource = regexp.MustCompile(`(?m)^\s*source\s*=\s*"([^"]+)"`)
+
+// otherProviders lists the provider sources an example declares besides the
+// Ferentin provider.
+func otherProviders(t *testing.T, dir string) []string {
+	t.Helper()
+	files, err := filepath.Glob(filepath.Join(dir, "*.tf"))
+	if err != nil {
+		t.Fatalf("glob %s: %v", dir, err)
+	}
+	var others []string
+	for _, f := range files {
+		data, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatalf("read %s: %v", f, err)
+		}
+		for _, m := range providerSource.FindAllStringSubmatch(string(data), -1) {
+			if m[1] != "ferentin-net/ferentin" {
+				others = append(others, m[1])
+			}
+		}
+	}
+	return others
 }
 
 // exampleDirs returns every directory under root that holds a .tf file.

@@ -20,6 +20,7 @@ Start here for managed endpoints. Each guide walks through a working configurati
 - [Govern MCP servers on managed endpoints](guides/endpoint-mcp-servers.md): steer sanctioned remote MCP servers through the tenant's gateway, approve the local servers developers run, and block the rest.
 - [Block risky tool calls from coding agents](guides/endpoint-tool-calls.md): count, then deny, the commands and tools agents should never run, one device group at a time.
 - [Keep PII and card data out of coding agents](guides/endpoint-data-protection.md): find SSNs, government IDs and card numbers in coding agents' prompts, tool calls and tool output on managed devices, log them first, then block them.
+- [Connect Google Drive without a key](guides/google-drive-keyless.md): add Google Drive from the catalog for AI agents that run as service accounts, with a keyless Google identity in place of a service account key.
 - [Data Access Controls](guides/data-access-controls.md): confine AI agents to the customer folders, channels, records and pages they work on, inside Google Drive, Slack, Salesforce and Notion.
 - [Bring an existing endpoint policy under Terraform](guides/endpoint-adopt-existing.md): import what was configured in the admin console, with a first apply that changes nothing.
 
@@ -65,8 +66,9 @@ Lists, for finding and importing what exists: [`ferentin_device_groups`](data-so
 | [`ferentin_ai_agent`](resources/ai_agent.md) | An AI agent's OIDC client |
 | [`ferentin_workload_identity_provider`](resources/workload_identity_provider.md) | Trust for workload identity tokens from a cloud or CI provider |
 | [`ferentin_workload_oauth_client`](resources/workload_oauth_client.md) | An outbound OAuth client for federated upstream MCP auth |
+| [`ferentin_gcp_workload_identity`](resources/gcp_workload_identity.md) | A keyless Google identity that Google-hosted MCP servers mint tokens through |
 
-Probes: [`ferentin_workload_identity_provider_test`](data-sources/workload_identity_provider_test.md) and [`ferentin_workload_oauth_client_test`](data-sources/workload_oauth_client_test.md) check a trust configuration or OAuth client against its identity provider on every plan.
+Probes: [`ferentin_workload_identity_provider_test`](data-sources/workload_identity_provider_test.md) and [`ferentin_workload_oauth_client_test`](data-sources/workload_oauth_client_test.md) check a trust configuration or OAuth client against its identity provider on every plan. [`ferentin_gcp_workload_identity_test`](data-sources/gcp_workload_identity_test.md) and [`ferentin_mcp_server_google_wif_test`](data-sources/mcp_server_google_wif_test.md) run a keyless Google identity's token chain, for the identity or for one server; a pass resumes the servers a change paused.
 
 ### Telemetry
 
