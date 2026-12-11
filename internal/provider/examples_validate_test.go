@@ -56,8 +56,9 @@ func TestExamplesValidate(t *testing.T) {
 			}
 			// An example that also uses another provider (the Google Cloud half
 			// of google-drive-keyless) needs it installed first; the Ferentin
-			// provider is a dev override and needs no init. This is the one
-			// step here that reaches the registry.
+			// provider is a dev override and needs no init, though Terraform
+			// 1.11 looks it up anyway (devOverrideTerraform's mirror answers).
+			// This is the one step here that reaches the registry.
 			if others := otherProviders(t, dir); len(others) > 0 {
 				init := exec.Command(tfBin, "init", "-backend=false", "-input=false", "-no-color")
 				init.Dir = dir
@@ -73,8 +74,12 @@ func TestExamplesValidate(t *testing.T) {
 	}
 }
 
-// providerSource matches a required_providers `source = "..."` line.
-var providerSource = regexp.MustCompile(`(?m)^\s*source\s*=\s*"([^"]+)"`)
+// providerSource matches a required_providers `source = "..."` line: a
+// provider address, [HOST/]NAMESPACE/TYPE. Resource arguments are named
+// `source` too (a device group's `source = "manual"`, an endpoint rule's), and
+// matching those sent ten examples through a `terraform init` they did not
+// need. A provider address always has a slash; those values never do.
+var providerSource = regexp.MustCompile(`(?m)^\s*source\s*=\s*"((?:[A-Za-z0-9.-]+/)?[A-Za-z0-9-]+/[A-Za-z0-9-]+)"`)
 
 // otherProviders lists the provider sources an example declares besides the
 // Ferentin provider.
@@ -91,7 +96,7 @@ func otherProviders(t *testing.T, dir string) []string {
 			t.Fatalf("read %s: %v", f, err)
 		}
 		for _, m := range providerSource.FindAllStringSubmatch(string(data), -1) {
-			if m[1] != "ferentin-net/ferentin" {
+			if strings.TrimPrefix(m[1], "registry.terraform.io/") != "ferentin-net/ferentin" {
 				others = append(others, m[1])
 			}
 		}
