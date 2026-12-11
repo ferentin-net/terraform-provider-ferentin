@@ -33,6 +33,9 @@ go to the same address.
 | Latest release | ✅ |
 | All prior versions | ❌ |
 
+The provider needs Terraform 1.11.1 or later. Terraform's own security fixes
+land only in the releases HashiCorp still maintains, so run one of those.
+
 ## Disclosure Policy
 
 - We will confirm the vulnerability and determine its impact.
@@ -80,7 +83,7 @@ not ours.
   `credentials` and `external_id`, and `ferentin_workload_oauth_client`'s
   `client_secret` and `private_key_jwt_private_key` are write-only arguments:
   they are sent to the platform and never written to plan or state. Rotate one
-  by bumping its `*_wo_version` companion. This needs Terraform 1.11 or later.
+  by bumping its `*_wo_version` companion. This needs Terraform 1.11.1 or later.
 - The provider's own `token` and `client_secret` are marked sensitive.
 - **TLS is required.** `endpoint` and `auth_url` must be `https://`; `http://`
   is accepted only on `127.0.0.1`, `[::1]` or `localhost`. Certificate
