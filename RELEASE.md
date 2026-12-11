@@ -3,7 +3,9 @@
 The Ferentin Terraform provider follows tag-driven releases. Pushing a
 `vX.Y.Z` tag invokes [`.github/workflows/release.yml`](.github/workflows/release.yml),
 which runs goreleaser, signs the checksum file with the org GPG key, and
-creates a GitHub release that the Terraform registry ingests.
+creates a GitHub release that both the Terraform and OpenTofu registries ingest
+after their separate one-time registrations. Both use the same release assets
+and signing key; no second build is needed.
 
 ## One-time setup (registry publishing)
 
@@ -19,6 +21,7 @@ creates a GitHub release that the Terraform registry ingests.
 2. Add **repo secrets** at `Settings → Secrets and variables → Actions`:
    - `GPG_PRIVATE_KEY` — full contents of `private.asc`
    - `PASSPHRASE` — the GPG key passphrase
+   - `FERENTIN_CI_PAT` — read access to the private `ferentin-cli-app` module
 
    Then delete `private.asc`, and keep the key itself in the team's secret store.
 
@@ -37,6 +40,49 @@ creates a GitHub release that the Terraform registry ingests.
    `Publish → Provider` on the registry and select this repo. The registry
    ingests the existing release and installs a webhook, so every later tag
    is picked up automatically.
+
+### OpenTofu registration
+
+The provider repository must be public. Submit both of these forms using
+GitHub's web UI (not `gh`, the API, or a direct metadata pull request):
+
+1. [Submit new Provider](https://github.com/opentofu/registry/issues/new?template=provider.yml):
+   enter `ferentin-net/terraform-provider-ferentin` as the **Provider Repository**.
+2. [Submit new Provider Signing Key](https://github.com/opentofu/registry/issues/new?template=provider_key.yml):
+   enter namespace `ferentin-net`, provider name `ferentin`, and paste the
+   ASCII-armored **public** key from `public.asc`. Use the same key that signs
+   the GitHub releases. The key must not be expired.
+3. The signing-key submitter must have **public membership** in the
+   `ferentin-net` GitHub organization. If that is not possible, contact the
+   OpenTofu team through a separate issue for assistance.
+4. Wait for the provider and key submissions to be approved. Once registered,
+   OpenTofu indexes subsequent GitHub releases automatically; allow at least
+   30 minutes before investigating a missing version. Search-page indexing
+   may lag registry availability.
+
+See the [OpenTofu submission instructions](https://github.com/opentofu/registry#adding-providers-modules-or-gpg-keys-to-the-opentofu-registry)
+and [registry procedures](https://github.com/opentofu/registry/blob/main/PROCEDURES.md).
+When rotating signing keys, register the new public key with **both** registries
+before releasing with it.
+
+### Compatibility gate
+
+Before tagging, require green Terraform CI and both **OpenTofu compatibility**
+jobs (latest 1.11 patch and latest stable). They validate acceptance fixtures
+and all example configurations against the provider built from the checkout,
+including write-only attributes, and check example formatting. They do not
+apply resources or need platform credentials. Examples with external providers
+also run init to install those dependencies; Ferentin is supplied locally.
+
+Write-only attributes require [OpenTofu 1.11+](https://opentofu.org/docs/language/ephemerality/write-only-attributes/).
+The shared examples require `>= 1.11.1`, so use OpenTofu 1.11.1 or newer when
+checking them. With `tofu` installed locally, run the same validation gate:
+
+```sh
+tofu fmt -check -recursive -diff examples/
+FERENTIN_TEST_CLI=tofu go test -v -count=1 -timeout 5m ./internal/provider \
+  -run '^(TestAcceptanceFixturesValidate|TestExamplesValidate)$'
+```
 
 ## Cutting a release
 
@@ -59,7 +105,32 @@ creates a GitHub release that the Terraform registry ingests.
 
 4. Watch the **Release** workflow on GitHub Actions. When green, the GitHub
    release will appear at `https://github.com/ferentin-net/terraform-provider-ferentin/releases/tag/vX.Y.Z`
-   and the Terraform registry will pick it up within a few minutes.
+   and the Terraform registry will pick it up within a few minutes. OpenTofu
+   indexes the same release after its registration has been approved.
+
+5. Verify the published version in **separate clean directories** for Terraform
+   and OpenTofu, without local `dev_overrides`. Create this `main.tf` in each
+   directory, replacing `X.Y.Z` with the exact released version:
+
+   ```hcl
+   terraform {
+     required_providers {
+       ferentin = {
+         source  = "ferentin-net/ferentin"
+         version = "= X.Y.Z"
+       }
+     }
+   }
+   ```
+
+   Run `terraform init -backend=false` in one directory and
+   `tofu init -backend=false` in the other. Both should install the exact
+   version and report its signing key. The short source address resolves to
+   each CLI's own default registry. This check needs no platform credentials
+   and makes no API changes.
+
+Never replace assets for an already-published version. Correct mistakes by
+publishing a new version so existing checksums and lock files remain valid.
 
 ## Versioning
 

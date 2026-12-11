@@ -128,6 +128,37 @@ jobs:
       - run: go mod download
       - run: go test -v -count=1 -timeout 5m ./...
 
+  opentofu:
+    name: OpenTofu compatibility (${{ matrix.tofu }})
+    runs-on: ubuntu-latest
+    # Write-only arguments require OpenTofu 1.11+. Exercise the latest patch
+    # in that release line and the newest stable version against our schema.
+    strategy:
+      fail-fast: false
+      matrix:
+        tofu: ['~1.11.0', 'latest']
+    env:
+      FERENTIN_TEST_CLI: tofu
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Configure access to private modules
+        run: git config --global url."https://x-access-token:${{ secrets.FERENTIN_CI_PAT }}@github.com/".insteadOf "https://github.com/"
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4  # v2.0.2
+        with:
+          tofu_version: ${{ matrix.tofu }}
+          tofu_wrapper: false
+          # Do not enable provider_acceptance_tests: it sets TF_ACC=1,
+          # which would allow tests that mutate the live platform.
+      - run: tofu version
+      - run: tofu fmt -check -recursive -diff examples/
+      - run: go mod download
+      - name: Validate fixtures and examples with OpenTofu
+        run: go test -v -count=1 -timeout 5m ./internal/provider -run '^(TestAcceptanceFixturesValidate|TestExamplesValidate)$'
+
   # The only scan that sees this module's build. ferentin-cli-app's
   # govulncheck covers the ferentin binary; a requirement there that never
   # reaches that binary still sets a floor here, and that is how grpc 1.84.0

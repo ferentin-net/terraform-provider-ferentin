@@ -24,7 +24,7 @@ import (
 // What this does NOT cover: anything the platform decides (uniqueness, FK
 // integrity, scope checks). Those still need `make testacc-local`.
 func TestAcceptanceFixturesValidate(t *testing.T) {
-	tfBin, cliConfig := devOverrideTerraform(t)
+	tfBin, cliConfig := devOverrideCLI(t)
 
 	// The fixtures embed providerBlock(); swap it for one that also declares
 	// required_providers, which a standalone `terraform validate` needs and the
@@ -77,22 +77,23 @@ provider "ferentin" {}
 				t.Fatalf("write fixture: %v", err)
 			}
 
-			if out, err := terraformValidate(tfBin, cliConfig, dir); err != nil {
-				t.Errorf("terraform validate failed for the %s fixture: %v\n%s\n--- config ---\n%s",
-					name, err, out, body)
+			if out, err := cliValidate(tfBin, cliConfig, dir); err != nil {
+				t.Errorf("%s validate failed for the %s fixture: %v\n%s\n--- config ---\n%s",
+					filepath.Base(tfBin), name, err, out, body)
 			}
 		})
 	}
 }
 
 // mirrorVersion is the version the provider under test is offered at in the
-// filesystem mirror devOverrideTerraform writes. It has to satisfy every
+// filesystem mirror devOverrideCLI writes. It has to satisfy every
 // example's constraint (all are "~> 0.1" today), so it sits high in 0.x.
 const mirrorVersion = "0.99.0"
 
-// devOverrideTerraform builds the provider once and writes a dev_overrides CLI
-// config pointing at it, so `terraform validate` resolves the binary under test
-// instead of the registry. Skips the test when terraform is absent.
+// devOverrideCLI builds the provider once and writes a dev_overrides CLI
+// config pointing at it, so validate resolves the binary under test instead of
+// the registry. FERENTIN_TEST_CLI selects terraform (default) or tofu. An explicit
+// selection must be installed; local runs skip when the default CLI is absent.
 //
 // The same binary is also offered from a filesystem mirror, and the registry is
 // told never to supply the provider. `terraform init` only runs for an example
@@ -100,10 +101,26 @@ const mirrorVersion = "0.99.0"
 // tests, still looks up a dev-overridden provider during init (1.15 does not),
 // and from the registry that lookup fails: the provider is not published
 // there. The mirror answers it locally. validate always uses the dev override.
-func devOverrideTerraform(t *testing.T) (tfBin, cliConfig string) {
+func devOverrideCLI(t *testing.T) (tfBin, cliConfig string) {
 	t.Helper()
-	tfBin, err := exec.LookPath("terraform")
+	cli := os.Getenv("FERENTIN_TEST_CLI")
+	explicit := cli != ""
+	if !explicit {
+		cli = "terraform"
+	}
+	registryHost := "registry.terraform.io"
+	switch cli {
+	case "terraform":
+	case "tofu":
+		registryHost = "registry.opentofu.org"
+	default:
+		t.Fatalf("FERENTIN_TEST_CLI must be terraform or tofu, got %q", cli)
+	}
+	tfBin, err := exec.LookPath(cli)
 	if err != nil {
+		if explicit {
+			t.Fatalf("selected CLI %s not on PATH: %v", cli, err)
+		}
 		t.Skip("terraform not on PATH; skipping validation")
 	}
 
@@ -116,7 +133,7 @@ func devOverrideTerraform(t *testing.T) (tfBin, cliConfig string) {
 
 	// The unpacked mirror layout: HOST/NAMESPACE/TYPE/VERSION/OS_ARCH/binary.
 	mirrorDir := t.TempDir()
-	platformDir := filepath.Join(mirrorDir, "registry.terraform.io", "ferentin-net", "ferentin",
+	platformDir := filepath.Join(mirrorDir, registryHost, "ferentin-net", "ferentin",
 		mirrorVersion, runtime.GOOS+"_"+runtime.GOARCH)
 	if err := os.MkdirAll(platformDir, 0o755); err != nil {
 		t.Fatalf("create provider mirror: %v", err)
@@ -132,13 +149,13 @@ func devOverrideTerraform(t *testing.T) (tfBin, cliConfig string) {
 
 	cliConfig = filepath.Join(t.TempDir(), "dev.tfrc")
 	if err := os.WriteFile(cliConfig, []byte(`provider_installation {
-  dev_overrides { "ferentin-net/ferentin" = "`+binDir+`" }
+  dev_overrides { "`+registryHost+`/ferentin-net/ferentin" = "`+binDir+`" }
   filesystem_mirror {
     path    = "`+mirrorDir+`"
-    include = ["registry.terraform.io/ferentin-net/ferentin"]
+    include = ["`+registryHost+`/ferentin-net/ferentin"]
   }
   direct {
-    exclude = ["registry.terraform.io/ferentin-net/ferentin"]
+    exclude = ["`+registryHost+`/ferentin-net/ferentin"]
   }
 }
 `), 0o600); err != nil {
@@ -147,7 +164,7 @@ func devOverrideTerraform(t *testing.T) (tfBin, cliConfig string) {
 	return tfBin, cliConfig
 }
 
-func terraformValidate(tfBin, cliConfig, dir string) ([]byte, error) {
+func cliValidate(tfBin, cliConfig, dir string) ([]byte, error) {
 	cmd := exec.Command(tfBin, "validate", "-no-color")
 	cmd.Dir = dir
 	cmd.Env = append(os.Environ(), "TF_CLI_CONFIG_FILE="+cliConfig)

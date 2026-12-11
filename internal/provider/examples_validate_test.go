@@ -36,7 +36,7 @@ const examplesVersions = `terraform {
 // Each example is copied into a temp directory first, so a snippet can be
 // given the terraform block it lacks without touching the committed file.
 func TestExamplesValidate(t *testing.T) {
-	tfBin, cliConfig := devOverrideTerraform(t)
+	tfBin, cliConfig := devOverrideCLI(t)
 	pluginCache := t.TempDir()
 
 	dirs := exampleDirs(t, filepath.Join("..", "..", "examples"))
@@ -57,18 +57,18 @@ func TestExamplesValidate(t *testing.T) {
 			// An example that also uses another provider (the Google Cloud half
 			// of google-drive-keyless) needs it installed first; the Ferentin
 			// provider is a dev override and needs no init, though Terraform
-			// 1.11 looks it up anyway (devOverrideTerraform's mirror answers).
+			// 1.11 looks it up anyway (devOverrideCLI's mirror answers).
 			// This is the one step here that reaches the registry.
 			if others := otherProviders(t, dir); len(others) > 0 {
 				init := exec.Command(tfBin, "init", "-backend=false", "-input=false", "-no-color")
 				init.Dir = dir
 				init.Env = append(os.Environ(), "TF_CLI_CONFIG_FILE="+cliConfig, "TF_PLUGIN_CACHE_DIR="+pluginCache)
 				if out, err := init.CombinedOutput(); err != nil {
-					t.Fatalf("terraform init for %s (needs %v): %v\n%s", name, others, err, out)
+					t.Fatalf("%s init for %s (needs %v): %v\n%s", filepath.Base(tfBin), name, others, err, out)
 				}
 			}
-			if out, err := terraformValidate(tfBin, cliConfig, dir); err != nil {
-				t.Errorf("terraform validate failed for %s: %v\n%s", name, err, out)
+			if out, err := cliValidate(tfBin, cliConfig, dir); err != nil {
+				t.Errorf("%s validate failed for %s: %v\n%s", filepath.Base(tfBin), name, err, out)
 			}
 		})
 	}
