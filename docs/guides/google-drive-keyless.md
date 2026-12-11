@@ -179,7 +179,7 @@ Each plan runs the tests again and mints a token, which is never returned. The s
 # access."
 
 terraform {
-  required_version = ">= 1.11"
+  required_version = ">= 1.11.1"
 
   required_providers {
     ferentin = {

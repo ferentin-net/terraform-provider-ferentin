@@ -56,6 +56,18 @@ the provider adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   ferentin-platform 7e0d4a1aa and 6aa4eb85a; an older platform keeps them and
   the apply reports an inconsistent result.
 
+### Changed
+- **Terraform 1.11.1 is the documented minimum.** Terraform 1.11.0 cannot plan
+  a write-only argument set from a variable declared both `ephemeral = true`
+  and `sensitive = true`, the natural way to pass `api_key`, `credentials`,
+  `client_secret` or `private_key_jwt_private_key`
+  ([hashicorp/terraform#36603](https://github.com/hashicorp/terraform/issues/36603),
+  fixed in 1.11.1). The examples and guides now declare
+  `required_version = ">= 1.11.1"`, so a copied config names the version
+  instead of failing at plan. The provider itself still loads on 1.11.0. A
+  release HashiCorp still maintains (1.16 or 1.17 today) is recommended: 1.11
+  stopped receiving fixes in August 2025.
+
 ## [0.1.0] - 2026-11-28
 
 First public release, published to the Terraform registry as

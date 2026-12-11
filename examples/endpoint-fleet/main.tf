@@ -22,7 +22,7 @@ terraform {
   # The provider needs 1.11 (write-only secret arguments). This example also
   # relies on cross-variable validation on `strict_groups` (1.9+), which
   # catches a group name with no matching device_groups entry at plan time.
-  required_version = ">= 1.11"
+  required_version = ">= 1.11.1"
 
   required_providers {
     ferentin = {

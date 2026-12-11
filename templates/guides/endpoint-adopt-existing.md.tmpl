@@ -13,7 +13,7 @@ Importing only reads from the platform. Nothing changes on the tenant, and nothi
 
 ## Before you start
 
-- Terraform 1.11 or later, and a provider configured for the tenant with `policy:rw` (rules and posture) and `devices:groups:rw` (device groups). See the [provider overview](../index.md).
+- Terraform 1.11.1 or later, and a provider configured for the tenant with `policy:rw` (rules and posture) and `devices:groups:rw` (device groups). See the [provider overview](../index.md).
 
 ## 1. List what exists, as import blocks
 
