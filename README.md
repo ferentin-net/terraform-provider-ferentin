@@ -4,10 +4,16 @@ Terraform provider for the [Ferentin](https://ferentin.net) AI authorization pla
 
 **Status:** `v0.1.0`, the first release, published to the [Terraform registry](https://registry.terraform.io/providers/ferentin-net/ferentin/latest) as `ferentin-net/ferentin`. Covers 23 resources + 20 data sources. See [CHANGELOG.md](CHANGELOG.md).
 
+## Requirements
+
+- **Terraform 1.11.1 or later.** Every secret the provider accepts is a [write-only argument](https://developer.hashicorp.com/terraform/language/resources/ephemeral/write-only), which keeps it out of plan and state and which Terraform added in 1.11. Terraform 1.11.0 cannot plan one set from a variable declared both `ephemeral` and `sensitive` ([hashicorp/terraform#36603](https://github.com/hashicorp/terraform/issues/36603)), so 1.11.1 is the floor. Run a release HashiCorp still maintains where you can: each Terraform minor stops getting fixes, security fixes included, once the next one ships. CI tests the last 1.11 patch and the latest release.
+
 ## Quick start
 
 ```hcl
 terraform {
+  required_version = ">= 1.11.1"
+
   required_providers {
     ferentin = {
       source  = "ferentin-net/ferentin"
