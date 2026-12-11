@@ -7,6 +7,7 @@ Terraform provider for the [Ferentin](https://ferentin.net) AI authorization pla
 ## Requirements
 
 - **Terraform 1.11.1 or later.** Every secret the provider accepts is a [write-only argument](https://developer.hashicorp.com/terraform/language/resources/ephemeral/write-only), which keeps it out of plan and state and which Terraform added in 1.11. Terraform 1.11.0 cannot plan one set from a variable declared both `ephemeral` and `sensitive` ([hashicorp/terraform#36603](https://github.com/hashicorp/terraform/issues/36603)), so 1.11.1 is the floor. Run a release HashiCorp still maintains where you can: each Terraform minor stops getting fixes, security fixes included, once the next one ships. CI tests the last 1.11 patch and the latest release.
+- **Or OpenTofu 1.11.1 or later.** OpenTofu added write-only attributes in [1.11](https://opentofu.org/docs/language/ephemerality/write-only-attributes/), and the examples' `required_version = ">= 1.11.1"` is checked against OpenTofu's own version. CI validates the examples and acceptance fixtures with the last OpenTofu 1.11 patch and the latest release; it does not apply them. The provider is not yet listed in the OpenTofu registry.
 
 ## Quick start
 
