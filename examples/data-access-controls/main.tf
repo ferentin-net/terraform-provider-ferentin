@@ -24,7 +24,7 @@
 # policy decides nothing, so it grants nothing either.
 
 terraform {
-  required_version = ">= 1.11"
+  required_version = ">= 1.11.1"
 
   required_providers {
     ferentin = {

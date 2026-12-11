@@ -9,7 +9,7 @@
 # production by setting `allowed_tools` / `grant_toolsets` on the effect.
 
 terraform {
-  required_version = ">= 1.11"
+  required_version = ">= 1.11.1"
 
   required_providers {
     ferentin = {

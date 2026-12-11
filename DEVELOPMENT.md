@@ -3,8 +3,10 @@
 ## Prerequisites
 
 - Go 1.26+ (Go 1.24+ for the `tool` directive in `go.mod`)
-- Terraform 1.11+ for any `terraform` commands. 1.11 is the provider's floor: every
-  secret it accepts is a write-only argument, which older Terraform cannot set.
+- Terraform 1.11.1+ for any `terraform` commands. 1.11.1 is the provider's floor: every
+  secret it accepts is a write-only argument, which Terraform before 1.11 cannot set, and
+  1.11.0 cannot plan one set from a variable that is both `ephemeral` and `sensitive`
+  ([hashicorp/terraform#36603](https://github.com/hashicorp/terraform/issues/36603)).
 - A local checkout of [`ferentin-cli-app`](https://github.com/ferentin-net/ferentin-cli-app) **alongside** this repo (`../ferentin-cli-app/`). The SDK is not published as a standalone module; see [Module path quirks](#module-path-quirks) for the `go.work` setup that wires the two together.
 - `GOPRIVATE` configured for the org, once per machine:
 

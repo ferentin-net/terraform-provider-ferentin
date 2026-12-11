@@ -101,8 +101,9 @@ jobs:
   test:
     name: Unit tests (Terraform ${{ matrix.terraform }})
     runs-on: ubuntu-latest
-    # The floor and the newest release. 1.11 is the documented minimum
-    # (write-only arguments); testing it is what keeps that claim true.
+    # The floor and the newest release. 1.11.1 is the documented minimum
+    # (write-only arguments, and 1.11.0's ephemeral+sensitive planning bug);
+    # ~1.11.0 resolves to the last 1.11 patch, so this tests that line.
     strategy:
       fail-fast: false
       matrix:

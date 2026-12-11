@@ -248,7 +248,7 @@ The first calls after a new policy lands may pass while the device compiles its 
 # activates the pending changes in the admin console.
 
 terraform {
-  required_version = ">= 1.11"
+  required_version = ">= 1.11.1"
 
   required_providers {
     ferentin = {
