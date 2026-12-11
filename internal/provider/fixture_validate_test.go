@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -84,10 +85,21 @@ provider "ferentin" {}
 	}
 }
 
+// mirrorVersion is the version the provider under test is offered at in the
+// filesystem mirror devOverrideTerraform writes. It has to satisfy every
+// example's constraint (all are "~> 0.1" today), so it sits high in 0.x.
+const mirrorVersion = "0.99.0"
+
 // devOverrideTerraform builds the provider once and writes a dev_overrides CLI
 // config pointing at it, so `terraform validate` resolves the binary under test
-// instead of the registry. Nothing here talks to a network: dev_overrides skips
-// `terraform init` for the provider. Skips the test when terraform is absent.
+// instead of the registry. Skips the test when terraform is absent.
+//
+// The same binary is also offered from a filesystem mirror, and the registry is
+// told never to supply the provider. `terraform init` only runs for an example
+// that needs another provider (hashicorp/google). Terraform 1.11, the floor CI
+// tests, still looks up a dev-overridden provider during init (1.15 does not),
+// and from the registry that lookup fails: the provider is not published
+// there. The mirror answers it locally. validate always uses the dev override.
 func devOverrideTerraform(t *testing.T) (tfBin, cliConfig string) {
 	t.Helper()
 	tfBin, err := exec.LookPath("terraform")
@@ -102,10 +114,32 @@ func devOverrideTerraform(t *testing.T) (tfBin, cliConfig string) {
 		t.Fatalf("go build provider: %v\n%s", err, out)
 	}
 
+	// The unpacked mirror layout: HOST/NAMESPACE/TYPE/VERSION/OS_ARCH/binary.
+	mirrorDir := t.TempDir()
+	platformDir := filepath.Join(mirrorDir, "registry.terraform.io", "ferentin-net", "ferentin",
+		mirrorVersion, runtime.GOOS+"_"+runtime.GOARCH)
+	if err := os.MkdirAll(platformDir, 0o755); err != nil {
+		t.Fatalf("create provider mirror: %v", err)
+	}
+	bin, err := os.ReadFile(binPath)
+	if err != nil {
+		t.Fatalf("read provider binary: %v", err)
+	}
+	mirrored := filepath.Join(platformDir, "terraform-provider-ferentin_v"+mirrorVersion)
+	if err := os.WriteFile(mirrored, bin, 0o755); err != nil { //nolint:gosec // an executable has to be executable
+		t.Fatalf("write provider mirror: %v", err)
+	}
+
 	cliConfig = filepath.Join(t.TempDir(), "dev.tfrc")
 	if err := os.WriteFile(cliConfig, []byte(`provider_installation {
   dev_overrides { "ferentin-net/ferentin" = "`+binDir+`" }
-  direct {}
+  filesystem_mirror {
+    path    = "`+mirrorDir+`"
+    include = ["registry.terraform.io/ferentin-net/ferentin"]
+  }
+  direct {
+    exclude = ["registry.terraform.io/ferentin-net/ferentin"]
+  }
 }
 `), 0o600); err != nil {
 		t.Fatalf("write CLI config: %v", err)
