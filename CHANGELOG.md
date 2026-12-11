@@ -67,6 +67,12 @@ the provider adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   instead of failing at plan. The provider itself still loads on 1.11.0. A
   release HashiCorp still maintains (1.16 or 1.17 today) is recommended: 1.11
   stopped receiving fixes in August 2025.
+- **OpenTofu 1.11.1 or later is supported.** OpenTofu added write-only
+  attributes in 1.11, and the examples' `required_version = ">= 1.11.1"`
+  applies to OpenTofu's own version. CI validates the examples and acceptance
+  fixtures with OpenTofu's last 1.11 patch and its latest release. The
+  provider is not yet listed in the OpenTofu registry; see
+  [RELEASE.md](RELEASE.md) for registration.
 
 ## [0.1.0] - 2026-11-28
 

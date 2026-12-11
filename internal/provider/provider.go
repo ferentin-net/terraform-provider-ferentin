@@ -158,7 +158,8 @@ func (p *FerentinProvider) Schema(_ context.Context, _ provider.SchemaRequest, r
 			"state and which versions before 1.11 cannot set. Terraform 1.11.0 cannot plan a write-only " +
 			"argument set from a variable declared both `ephemeral` and `sensitive` " +
 			"([hashicorp/terraform#36603](https://github.com/hashicorp/terraform/issues/36603)); 1.11.1 " +
-			"fixed it.",
+			"fixed it.\n\n" +
+			"OpenTofu 1.11.1 or later works too: OpenTofu added write-only attributes in 1.11.",
 		Attributes: map[string]schema.Attribute{
 			"endpoint": schema.StringAttribute{
 				MarkdownDescription: "Admin-api base URL. Defaults to `https://api.ferentin.net` (production); " +

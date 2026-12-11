@@ -4,6 +4,7 @@ page_title: "Ferentin Provider"
 description: |-
   Manages Ferentin admin-api resources under a single tenant: edge sites, LLM / MCP / OTEL policies, MCP servers, data protection policies, AI-agent OIDC clients, workload identity, and endpoint policy for managed devices (device groups, destination and MCP rules, AI-agent decisions, posture).
   Requires Terraform 1.11.1 or later; a release HashiCorp still maintains is recommended. Every secret this provider accepts (LLM provider API keys and credentials, workload OAuth client secrets and private keys) is a write-only argument, which keeps it out of plan and state and which versions before 1.11 cannot set. Terraform 1.11.0 cannot plan a write-only argument set from a variable declared both ephemeral and sensitive (hashicorp/terraform#36603 https://github.com/hashicorp/terraform/issues/36603); 1.11.1 fixed it.
+  OpenTofu 1.11.1 or later works too: OpenTofu added write-only attributes in 1.11.
 ---
 
 # Ferentin Provider
@@ -11,6 +12,8 @@ description: |-
 Manages Ferentin admin-api resources under a single tenant: edge sites, LLM / MCP / OTEL policies, MCP servers, data protection policies, AI-agent OIDC clients, workload identity, and endpoint policy for managed devices (device groups, destination and MCP rules, AI-agent decisions, posture).
 
 Requires **Terraform 1.11.1 or later**; a release HashiCorp still maintains is recommended. Every secret this provider accepts (LLM provider API keys and credentials, workload OAuth client secrets and private keys) is a write-only argument, which keeps it out of plan and state and which versions before 1.11 cannot set. Terraform 1.11.0 cannot plan a write-only argument set from a variable declared both `ephemeral` and `sensitive` ([hashicorp/terraform#36603](https://github.com/hashicorp/terraform/issues/36603)); 1.11.1 fixed it.
+
+OpenTofu 1.11.1 or later works too: OpenTofu added write-only attributes in 1.11.
 
 ## Guides
 
