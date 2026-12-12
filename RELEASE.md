@@ -9,6 +9,12 @@ and signing key; no second build is needed.
 
 ## One-time setup (registry publishing)
 
+First configure the [GitHub App for private SDK access](DEVELOPMENT.md#github-actions-authentication).
+All workflows need the repository variable `FERENTIN_CI_APP_CLIENT_ID` and secret
+`FERENTIN_CI_APP_PRIVATE_KEY`. The App needs read-only Contents permission and
+installation access to `ferentin-net/ferentin-cli-app` only. GitHub release
+publishing uses the workflow's built-in `GITHUB_TOKEN` with `contents: write`.
+
 1. Generate a GPG key for the provider. Choose **RSA and RSA, 4096 bits**
    (the registry does not accept ECC keys), and set a passphrase:
 
@@ -21,7 +27,6 @@ and signing key; no second build is needed.
 2. Add **repo secrets** at `Settings → Secrets and variables → Actions`:
    - `GPG_PRIVATE_KEY` — full contents of `private.asc`
    - `PASSPHRASE` — the GPG key passphrase
-   - `FERENTIN_CI_PAT` — read access to the private `ferentin-cli-app` module
 
    Then delete `private.asc`, and keep the key itself in the team's secret store.
 

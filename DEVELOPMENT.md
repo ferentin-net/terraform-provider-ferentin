@@ -16,6 +16,59 @@
 
   Without it Go tries to verify the private SDK module against `sum.golang.org` and fails with a 404 — **even in workspace mode**, where it never needs to download the module at all. CI sets the same value (see the `GOPRIVATE` env block in `.github/workflows/ci.yml`).
 
+## GitHub Actions authentication
+
+CI, release, and manual acceptance workflows download the private
+`ferentin-net/ferentin-cli-app` module using a GitHub App installation token.
+Every job creates its own token, restricted to that repository with
+**Contents: read**. The token expires after one hour and the token action
+revokes it at job completion. Local development continues to use your own Git
+access or the sibling checkout; it does not need the App private key.
+
+An organization owner or GitHub App manager must configure the following:
+
+1. Open `ferentin-net → Settings → Developer settings → GitHub Apps → New GitHub App`.
+   Choose an available name such as `Ferentin CI SDK Reader` and use
+   `https://github.com/ferentin-net` as the homepage URL.
+2. Disable **Webhook → Active**. Leave callback/setup URLs empty and user
+   authorization and device flow disabled; this App only authenticates CI.
+3. Under **Repository permissions**, grant **Contents: Read-only**.
+   GitHub includes read-only Metadata automatically. Leave other repository,
+   organization, and account permissions at **No access**.
+4. Under **Where can this GitHub App be installed?**, choose **Only on this account**.
+   Create the App, then select **Install App**, install on `ferentin-net`, and
+   choose **Only select repositories → ferentin-cli-app**. The provider
+   repository does not need to be selected for the App installation.
+5. Copy the App's **Client ID** (not its client secret or numeric App ID).
+   Under **Private keys**, generate a private key and keep the downloaded PEM
+   file in the team's secret store.
+6. In `terraform-provider-ferentin → Settings → Secrets and variables → Actions`,
+   configure these **repository-level** entries so all three workflows can
+   use them:
+
+   | Type | Name | Value |
+   | --- | --- | --- |
+   | Variable | `FERENTIN_CI_APP_CLIENT_ID` | App Client ID |
+   | Secret | `FERENTIN_CI_APP_PRIVATE_KEY` | Entire PEM private key, including header/footer and newlines |
+
+7. If the organization restricts allowed Actions, allow
+   `actions/create-github-app-token` along with the existing workflow actions.
+   Run CI on a trusted branch and confirm the private SDK downloads. After a
+   successful migration, delete the old `FERENTIN_CI_PAT` Actions secret and
+   revoke the underlying PAT if it has no other consumers.
+
+The App private key is separate from the GPG release-signing key. Release
+publishing still uses this provider repository's built-in `GITHUB_TOKEN`;
+the App has no write access. The Git URL rewrite only targets the private SDK.
+
+Fork pull requests and Dependabot-triggered runs do not normally receive the
+App private-key secret, so jobs requiring the SDK cannot authenticate there.
+Do not switch to `pull_request_target` to run untrusted contributions with this
+key; review changes before running them on a trusted branch.
+
+See [GitHub App registration](https://docs.github.com/en/apps/creating-github-apps/registering-a-github-app/registering-a-github-app)
+and the [installation-token action](https://github.com/actions/create-github-app-token).
+
 ## Build & install for local Terraform
 
 ```sh

@@ -14,7 +14,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # ferentin-cli-app is a private module, so every job that resolves Go
-# dependencies needs GOPRIVATE plus a PAT with read access to that repo.
+# dependencies needs GOPRIVATE plus a short-lived, read-only GitHub App token.
+# See DEVELOPMENT.md "GitHub Actions authentication" for one-time setup.
 env:
   GOPRIVATE: github.com/ferentin-net/*
 
@@ -50,12 +51,25 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
+      - name: Create private SDK token
+        id: sdk-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          client-id: ${{ vars.FERENTIN_CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FERENTIN_CI_APP_PRIVATE_KEY }}
+          owner: ferentin-net
+          repositories: ferentin-cli-app
+          permission-contents: read
       - name: Configure access to private modules
-        run: git config --global url."https://x-access-token:${{ secrets.FERENTIN_CI_PAT }}@github.com/".insteadOf "https://github.com/"
+        env:
+          SDK_TOKEN: ${{ steps.sdk-token.outputs.token }}
+        run: git config --global url."https://x-access-token:${SDK_TOKEN}@github.com/ferentin-net/ferentin-cli-app".insteadOf "https://github.com/ferentin-net/ferentin-cli-app"
       - run: go mod download
       - run: go build -v ./...
 
@@ -64,12 +78,25 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
+      - name: Create private SDK token
+        id: sdk-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          client-id: ${{ vars.FERENTIN_CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FERENTIN_CI_APP_PRIVATE_KEY }}
+          owner: ferentin-net
+          repositories: ferentin-cli-app
+          permission-contents: read
       - name: Configure access to private modules
-        run: git config --global url."https://x-access-token:${{ secrets.FERENTIN_CI_PAT }}@github.com/".insteadOf "https://github.com/"
+        env:
+          SDK_TOKEN: ${{ steps.sdk-token.outputs.token }}
+        run: git config --global url."https://x-access-token:${SDK_TOKEN}@github.com/ferentin-net/ferentin-cli-app".insteadOf "https://github.com/ferentin-net/ferentin-cli-app"
       # `install-mode: goinstall` compiles the linter with this job's Go rather
       # than downloading a prebuilt release. A released binary type-checks with
       # the Go it was built with, and the v2.12.2 artifact was built with
@@ -110,12 +137,25 @@ jobs:
         terraform: ['~1.11.0', 'latest']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
+      - name: Create private SDK token
+        id: sdk-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          client-id: ${{ vars.FERENTIN_CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FERENTIN_CI_APP_PRIVATE_KEY }}
+          owner: ferentin-net
+          repositories: ferentin-cli-app
+          permission-contents: read
       - name: Configure access to private modules
-        run: git config --global url."https://x-access-token:${{ secrets.FERENTIN_CI_PAT }}@github.com/".insteadOf "https://github.com/"
+        env:
+          SDK_TOKEN: ${{ steps.sdk-token.outputs.token }}
+        run: git config --global url."https://x-access-token:${SDK_TOKEN}@github.com/ferentin-net/ferentin-cli-app".insteadOf "https://github.com/ferentin-net/ferentin-cli-app"
       # TestAcceptanceFixturesValidate runs `terraform validate` over every
       # acceptance fixture against the real provider schema — no platform, no
       # credentials. It self-skips when terraform is absent, so installing it
@@ -141,12 +181,25 @@ jobs:
       FERENTIN_TEST_CLI: tofu
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
+      - name: Create private SDK token
+        id: sdk-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          client-id: ${{ vars.FERENTIN_CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FERENTIN_CI_APP_PRIVATE_KEY }}
+          owner: ferentin-net
+          repositories: ferentin-cli-app
+          permission-contents: read
       - name: Configure access to private modules
-        run: git config --global url."https://x-access-token:${{ secrets.FERENTIN_CI_PAT }}@github.com/".insteadOf "https://github.com/"
+        env:
+          SDK_TOKEN: ${{ steps.sdk-token.outputs.token }}
+        run: git config --global url."https://x-access-token:${SDK_TOKEN}@github.com/ferentin-net/ferentin-cli-app".insteadOf "https://github.com/ferentin-net/ferentin-cli-app"
       - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4  # v2.0.2
         with:
           tofu_version: ${{ matrix.tofu }}
@@ -169,12 +222,25 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
+      - name: Create private SDK token
+        id: sdk-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          client-id: ${{ vars.FERENTIN_CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FERENTIN_CI_APP_PRIVATE_KEY }}
+          owner: ferentin-net
+          repositories: ferentin-cli-app
+          permission-contents: read
       - name: Configure access to private modules
-        run: git config --global url."https://x-access-token:${{ secrets.FERENTIN_CI_PAT }}@github.com/".insteadOf "https://github.com/"
+        env:
+          SDK_TOKEN: ${{ steps.sdk-token.outputs.token }}
+        run: git config --global url."https://x-access-token:${SDK_TOKEN}@github.com/ferentin-net/ferentin-cli-app".insteadOf "https://github.com/ferentin-net/ferentin-cli-app"
       - run: make vuln
 
   # examples/ is embedded verbatim into docs/ by tfplugindocs, so a
@@ -200,12 +266,25 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
+      - name: Create private SDK token
+        id: sdk-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          client-id: ${{ vars.FERENTIN_CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FERENTIN_CI_APP_PRIVATE_KEY }}
+          owner: ferentin-net
+          repositories: ferentin-cli-app
+          permission-contents: read
       - name: Configure access to private modules
-        run: git config --global url."https://x-access-token:${{ secrets.FERENTIN_CI_PAT }}@github.com/".insteadOf "https://github.com/"
+        env:
+          SDK_TOKEN: ${{ steps.sdk-token.outputs.token }}
+        run: git config --global url."https://x-access-token:${SDK_TOKEN}@github.com/ferentin-net/ferentin-cli-app".insteadOf "https://github.com/ferentin-net/ferentin-cli-app"
       - name: Regenerate docs/ and diff
         run: |
           go run github.com/hashicorp/terraform-plugin-docs/cmd/tfplugindocs \

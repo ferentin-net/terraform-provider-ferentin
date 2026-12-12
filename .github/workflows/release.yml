@@ -22,13 +22,25 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0   # goreleaser uses git history for changelog/diff
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
+      - name: Create private SDK token
+        id: sdk-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          client-id: ${{ vars.FERENTIN_CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FERENTIN_CI_APP_PRIVATE_KEY }}
+          owner: ferentin-net
+          repositories: ferentin-cli-app
+          permission-contents: read
       - name: Configure access to private modules
-        run: git config --global url."https://x-access-token:${{ secrets.FERENTIN_CI_PAT }}@github.com/".insteadOf "https://github.com/"
+        env:
+          SDK_TOKEN: ${{ steps.sdk-token.outputs.token }}
+        run: git config --global url."https://x-access-token:${SDK_TOKEN}@github.com/ferentin-net/ferentin-cli-app".insteadOf "https://github.com/ferentin-net/ferentin-cli-app"
       - name: Import GPG key
         id: import_gpg
         uses: crazy-max/ghaction-import-gpg@2dc316deee8e90f13e1a351ab510b4d5bc0c82cd  # v7.0.0

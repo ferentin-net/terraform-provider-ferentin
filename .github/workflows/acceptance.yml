@@ -61,12 +61,25 @@ jobs:
           esac
           echo "ok: $host is not the production host"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5  # v7.1.0
         with:
           go-version-file: go.mod
           cache: true
+      - name: Create private SDK token
+        id: sdk-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          client-id: ${{ vars.FERENTIN_CI_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FERENTIN_CI_APP_PRIVATE_KEY }}
+          owner: ferentin-net
+          repositories: ferentin-cli-app
+          permission-contents: read
       - name: Configure access to private modules
-        run: git config --global url."https://x-access-token:${{ secrets.FERENTIN_CI_PAT }}@github.com/".insteadOf "https://github.com/"
+        env:
+          SDK_TOKEN: ${{ steps.sdk-token.outputs.token }}
+        run: git config --global url."https://x-access-token:${SDK_TOKEN}@github.com/ferentin-net/ferentin-cli-app".insteadOf "https://github.com/ferentin-net/ferentin-cli-app"
       - name: Run acceptance tests
         env:
           TF_ACC: '1'
