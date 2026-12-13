@@ -362,6 +362,8 @@ Only an `allow` or a `deny` carries them, on a policy that names `provider_insta
 
 A scope only narrows what the policy's servers reach: a broad policy without one does not widen it. An `allow` with rules still grants its servers to everyone its `criteria` match, so give it `criteria`. On a narrowed server, resources, prompts and completions are refused or listed empty: only tool calls can be checked. Removing the attribute clears the policy's rules.
 
+~> **Needs the Data Access Controls add-on.** Adding or changing rules needs the tenant feature `data_access_controls`, which Ferentin turns on per tenant; without it the platform refuses the apply (`data_access_controls_not_enabled`). Rules already stored stay enforced, and removing them, or an apply that leaves them as stored, still works.
+
 ~> **When rules take effect.** The gateway reads a caller's rules from the policies matched when their MCP token was issued. A new policy with rules, or a switch from `report_only` to `enforce`, applies from each caller's next token; until then their calls run as before. Removing or widening rules applies at once.
 
 The platform stores rules in canonical form (ids case-folded, Notion page ids dashed). Terraform keeps your spelling here and the platform's in `stored_resource_scopes`.

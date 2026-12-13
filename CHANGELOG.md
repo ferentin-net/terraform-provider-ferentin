@@ -56,6 +56,16 @@ the provider adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   ferentin-platform 7e0d4a1aa and 6aa4eb85a; an older platform keeps them and
   the apply reports an inconsistent result.
 
+- **Data Access Controls on `ferentin_mcp_policy`** (ferentin-net/ferentin-platform#3559):
+  `resource_scopes` narrows a policy's Google Drive, Slack, Salesforce,
+  Notion, OneDrive and Box servers to the folders, channels, records and
+  pages its rules name, and `stored_resource_scopes` shows the platform's
+  canonical form. Adding or changing rules needs the tenant's Data Access
+  Controls add-on (tenant feature `data_access_controls`, ferentin-platform
+  02d281418). Without it the apply fails on `resource_scopes`, explains the
+  add-on and says that removing the rules is still accepted. See the
+  `data-access-controls` guide and example.
+
 ### Changed
 - **Terraform 1.11.1 is the documented minimum.** Terraform 1.11.0 cannot plan
   a write-only argument set from a variable declared both `ephemeral = true`

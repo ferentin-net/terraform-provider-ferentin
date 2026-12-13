@@ -2,7 +2,9 @@ package provider
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
 	"sort"
 	"strings"
 
@@ -17,6 +19,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
+	"github.com/ferentin-net/ferentin-cli-app/pkg/adminapi"
 	"github.com/ferentin-net/ferentin-cli-app/pkg/adminapi/gen"
 )
 
@@ -172,6 +175,10 @@ func mcpPolicyResourceScopesSchema() schema.ListNestedAttribute {
 			"An `allow` with rules still grants its servers to everyone its `criteria` match, so give it " +
 			"`criteria`. On a narrowed server, resources, prompts and completions are refused or listed empty: " +
 			"only tool calls can be checked. Removing the attribute clears the policy's rules.\n\n" +
+			"~> **Needs the Data Access Controls add-on.** Adding or changing rules needs the tenant feature " +
+			"`data_access_controls`, which Ferentin turns on per tenant; without it the platform refuses the apply " +
+			"(`data_access_controls_not_enabled`). Rules already stored stay enforced, and removing them, or an " +
+			"apply that leaves them as stored, still works.\n\n" +
 			"~> **When rules take effect.** The gateway reads a caller's rules from the policies matched when " +
 			"their MCP token was issued. A new policy with rules, or a switch from `report_only` to `enforce`, " +
 			"applies from each caller's next token; until then their calls run as before. Removing or widening " +
@@ -599,4 +606,27 @@ func validateResourceScopes(scopes types.List, effectType string, effectKnown bo
 			}
 		}
 	}
+}
+
+// dataAccessControlsNotEnabledCode is the platform's refusal of a policy write
+// that adds or changes resource_scopes in a tenant without the
+// data_access_controls feature (ferentin-platform#3559, 02d281418). The feature
+// gates authoring only: stored rules stay enforced, and clearing them or
+// leaving them as stored is accepted.
+const dataAccessControlsNotEnabledCode = "data_access_controls_not_enabled"
+
+// addMCPPolicyWriteError reports a failed policy create or update, explaining
+// the Data Access Controls refusal and handing everything else to addSDKError.
+func addMCPPolicyWriteError(diags *diag.Diagnostics, op string, err error) {
+	var he *adminapi.HTTPError
+	if errors.As(err, &he) && he.Status == http.StatusBadRequest &&
+		strings.Contains(he.Body, dataAccessControlsNotEnabledCode) {
+		diags.AddAttributeError(path.Root("resource_scopes"), op+" — Data Access Controls not enabled",
+			"Adding or changing resource_scopes needs the tenant's Data Access Controls add-on (the tenant "+
+				"feature data_access_controls), and this tenant does not have it. Ask Ferentin to turn it on.\n\n"+
+				"Rules the policy already stores are still enforced. Removing resource_scopes from the "+
+				"configuration clears them, which is accepted without the add-on.\n\nDetails: "+err.Error())
+		return
+	}
+	addSDKError(diags, op, err)
 }

@@ -790,7 +790,7 @@ func (r *MCPPolicyResource) Create(ctx context.Context, req resource.CreateReque
 
 	pol, err := r.sdk.MCPPolicies().Create(ctx, tenantID, body)
 	if err != nil {
-		addSDKError(&resp.Diagnostics, "Failed to create MCP policy", err)
+		addMCPPolicyWriteError(&resp.Diagnostics, "Failed to create MCP policy", err)
 		return
 	}
 	state := mcpPolicyToModel(tenantID, pol)
@@ -868,7 +868,7 @@ func (r *MCPPolicyResource) Update(ctx context.Context, req resource.UpdateReque
 	v := strconv.FormatInt(state.Version.ValueInt64(), 10)
 	pol, err := r.sdk.MCPPolicies().Update(ctx, tenantID, state.PolicyID.ValueString(), v, body)
 	if err != nil {
-		addSDKError(&resp.Diagnostics, "Failed to update MCP policy", err)
+		addMCPPolicyWriteError(&resp.Diagnostics, "Failed to update MCP policy", err)
 		return
 	}
 	refreshed := mcpPolicyToModel(tenantID, pol)

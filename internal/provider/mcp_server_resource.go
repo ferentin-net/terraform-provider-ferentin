@@ -464,7 +464,7 @@ func (r *MCPServerResource) Schema(_ context.Context, _ resource.SchemaRequest, 
 					"client-credentials token; a person's session and a platform system client are refused.\n\n" +
 					"Valid only with `upstream_auth_strategy` `google_wif`, `cc_federated`, `static_bearer` or " +
 					"`custom_headers`, and never on an edge-routed server. Defaults to true for `google_wif` and false " +
-					"otherwise. A `google_wif` server whose identity is in `domain_delegation` mode cannot turn it off.\n\n" +
+					"otherwise, and can be turned off in either identity mode of a `google_wif` server.\n\n" +
 					"On create, true needs `callers`. On an existing server, turning it on is refused while any enabled, " +
 					"enforcing policy that grants the server (deny and `report_only` ones do not) does not name its " +
 					"callers, so apply the policy change first: a `ferentin_mcp_policy` that grants the server depends " +

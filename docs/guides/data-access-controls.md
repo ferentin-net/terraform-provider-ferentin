@@ -15,6 +15,7 @@ The configuration is the [`data-access-controls`](https://github.com/ferentin-ne
 
 ## Before you start
 
+- The tenant has the **Data Access Controls** add-on, the tenant feature `data_access_controls`. Ferentin turns it on per tenant. Without it the platform refuses a policy that adds or changes rules (`data_access_controls_not_enabled`), and the `resource-scope-connectors` listing answers 403. Rules already stored stay enforced, and removing them still works.
 - A provider configured for the tenant with `mcp:policies:rw` (or `policy:rw`). See the [provider overview](../index.md).
 - The servers are the tenant's servers of Ferentin's catalog connectors: **Google Drive**, **Slack**, **Salesforce**, **Notion**, **OneDrive** and **Box**. A server you added from your own URL is not one, even with the same name.
 - The servers are reached through the cloud gateway. A server routed through an edge site, and a local server, cannot be narrowed: the platform refuses the policy.
