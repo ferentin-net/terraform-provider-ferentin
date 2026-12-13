@@ -19,8 +19,7 @@ publication, follow the [local OpenTofu installation instructions](RELEASE.md#us
   [compatibility details](docs/index.md) for the minimum-version rationale.
 - A Ferentin tenant and an identity with permission to manage the resources
   in your configuration.
-- The Ferentin CLI for profile authentication, or credentials for one of the
-  other modes below.
+- A Ferentin IaC service account with a client ID and client secret.
 
 Go and source access are only needed when [building the provider](DEVELOPMENT.md).
 CI validates configurations with the latest Terraform and OpenTofu releases
@@ -31,13 +30,17 @@ and the latest patch in each CLI's 1.11 release line.
 The following installation flow applies once the provider is indexed in the
 registries. Before publication, use the local installation instructions above.
 
-Authenticate with a named Ferentin CLI profile:
+Set your Ferentin service-account credentials and tenant:
 
 ```sh
-ferentin login --profile prod
+export FERENTIN_CLIENT_ID="<client-id>"
+export FERENTIN_CLIENT_SECRET="<client-secret>"
+export FERENTIN_TENANT_ID="<tenant-id>"
 ```
 
-Create a `main.tf`:
+Create a `main.tf`. Replace the MCP provider UUID below with your catalog
+provider's UUID. Terraform will prompt for the public HTTPS URL of your
+OAuth-enabled MCP server:
 
 ```hcl
 terraform {
@@ -51,15 +54,47 @@ terraform {
   }
 }
 
-provider "ferentin" {
-  profile = "prod"
+provider "ferentin" {}
+
+variable "mcp_endpoint" {
+  type        = string
+  description = "Public HTTPS URL of the upstream MCP server."
 }
 
-resource "ferentin_edge_site" "us_east" {
-  site_id   = "prod-us-east-1a"
-  site_name = "US East 1A"
+resource "ferentin_mcp_server" "search" {
+  provider_id = "11111111-1111-4111-8111-111111111111"
+  name        = "team-search"
+  endpoint    = var.mcp_endpoint
+
+  transport_type         = "streamable_http"
+  deployment_mode        = "public"
+  upstream_auth_strategy = "oauth2_user"
+}
+
+resource "ferentin_mcp_policy" "engineering_search" {
+  name               = "engineering-search"
+  provider_instances = [ferentin_mcp_server.search.server_id]
+
+  criteria = [{
+    operator = "AND"
+    type     = "claims"
+    conditions = [{
+      field    = "groups"
+      operator = "contains"
+      value    = jsonencode("Engineering")
+    }]
+  }]
+
+  effect = {
+    type                  = "allow"
+    rate_limit_per_minute = 30
+  }
 }
 ```
+
+The policy grants callers whose `groups` claim contains `Engineering` access
+to the server's tools, with a rate limit of 30 calls per minute. See the
+[MCP policy reference](docs/resources/mcp_policy.md) to restrict tool access.
 
 Initialize and review the planned changes:
 
@@ -69,20 +104,19 @@ terraform plan
 ```
 
 With OpenTofu, use `tofu init` and `tofu plan`. After reviewing the plan, use
-`terraform apply` or `tofu apply` to create the site. The provider refreshes
-profile tokens automatically and derives the tenant from the access token.
+`terraform apply` or `tofu apply` to create the server and policy. The provider
+renews service-account access tokens automatically.
 
 ## Authentication
 
-Three mutually exclusive auth modes — pick whichever fits the caller. All three derive `tenant_id` from the JWT's `tid` claim, so production configs rarely set it explicitly.
+Use OAuth2 client credentials for Infrastructure as Code (IaC). Set
+`FERENTIN_CLIENT_ID`, `FERENTIN_CLIENT_SECRET`, and `FERENTIN_TENANT_ID` as shown
+above; the provider obtains and renews access tokens automatically. In CI,
+supply the client secret through your CI secret store.
 
-| Mode | Provider attributes | When to use |
-| --- | --- | --- |
-| **Shared profile** *(recommended for interactive users)* | `profile` | Reuses the Ferentin CLI's stored credentials and refreshes tokens automatically. |
-| **OAuth2 client_credentials** *(recommended for CI / service accounts)* | `client_id`, `client_secret` | Service-account authentication for automation, with automatic token renewal. |
-| **Pre-minted bearer token** | `token` | Tests, one-off applies, environments that pre-provision a short-lived token. |
-
-Full provider attribute reference at [`docs/index.md`](docs/index.md).
+The same credentials can be set with the `client_id` and `client_secret`
+provider attributes. See the [provider reference](docs/index.md) for all
+authentication options.
 
 ## Resources & data sources
 
@@ -126,11 +160,10 @@ precedence when both are set.
 | --- | --- |
 | `FERENTIN_ENDPOINT` | `endpoint` *(defaults to `https://api.ferentin.net`)* |
 | `FERENTIN_TENANT_ID` | `tenant_id` *(defaults to JWT `tid` claim)* |
-| `FERENTIN_TOKEN` | `token` |
 | `FERENTIN_CLIENT_ID` | `client_id` |
 | `FERENTIN_CLIENT_SECRET` | `client_secret` |
 
-For advanced profile, authentication-endpoint, and TLS settings, see the
+For advanced authentication and TLS settings, see the
 [provider configuration reference](docs/index.md#schema).
 
 ## Support and security
