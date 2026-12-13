@@ -28,8 +28,7 @@ Ferentin CLI profiles, OAuth client credentials, and bearer tokens.
 
 Registry registration is pending. The provider source address will be
 `ferentin-net/ferentin` in both registries once indexed. Until then, use the
-local installation instructions in DEVELOPMENT.md or the signed release
-archives with a filesystem mirror.
+[local OpenTofu mirror instructions](https://github.com/ferentin-net/terraform-provider-ferentin/blob/v0.1.0/RELEASE.md#use-with-opentofu-before-registry-publication).
 
 ## Verify downloads
 
@@ -40,9 +39,40 @@ A Sigstore provenance bundle connects the release artifacts to their GitHub
 Actions workflow and source commit. These provide verification evidence,
 not a guarantee that software is free of malware.
 
+| Asset | Purpose |
+| --- | --- |
+| `terraform-provider-ferentin_0.1.0_<os>_<arch>.zip` | Provider package for your operating system and CPU |
+| `*.zip.sbom.spdx.json` | SPDX dependency inventory for the matching package |
+| `terraform-provider-ferentin_0.1.0_manifest.json` | Provider protocol metadata |
+| `terraform-provider-ferentin_0.1.0_SHA256SUMS` | SHA-256 hashes covering every ZIP, inventory, and manifest |
+| `terraform-provider-ferentin_0.1.0_SHA256SUMS.sig` | GPG signature over the checksum list |
+| `v0.1.0.provenance.sigstore.json` | Sigstore bundle connecting the assets to the release build |
+
 Signing-key fingerprint: `98E5A633F3F82C6F3390F8AB2C63DB2AE02051E2`.
-The public key is in `keys/ferentin-provider-release.asc`. See SECURITY.md for
-verification instructions and CHANGELOG.md for the full change history.
+Use the [public signing key](https://github.com/ferentin-net/terraform-provider-ferentin/blob/v0.1.0/keys/ferentin-provider-release.asc)
+and follow the [signature and checksum verification instructions](https://github.com/ferentin-net/terraform-provider-ferentin/blob/v0.1.0/SECURITY.md#verifying-a-release).
+
+Verify provenance for the downloaded Mac ARM64 package (substitute your
+platform's filename as needed):
+
+```sh
+gh attestation verify terraform-provider-ferentin_0.1.0_darwin_arm64.zip \
+  --bundle v0.1.0.provenance.sigstore.json \
+  --repo ferentin-net/terraform-provider-ferentin \
+  --signer-workflow ferentin-net/terraform-provider-ferentin/.github/workflows/release.yml \
+  --source-ref refs/tags/v0.1.0 \
+  --source-digest 3fb5640932201464eb88ea7c40c0a2db6a7e5fd1
+```
+
+Verify the `.zip.sbom.spdx.json` file with the same command before relying on
+its inventory. See [what verification establishes and its limits](https://github.com/ferentin-net/terraform-provider-ferentin/blob/v0.1.0/SECURITY.md#what-release-verification-establishes).
+
+## Source and validation
+
+- [Release source commit](https://github.com/ferentin-net/terraform-provider-ferentin/commit/3fb5640932201464eb88ea7c40c0a2db6a7e5fd1)
+- [Release build and provenance workflow](https://github.com/ferentin-net/terraform-provider-ferentin/actions/runs/49171876161)
+- [CI results](https://github.com/ferentin-net/terraform-provider-ferentin/actions/runs/49171565557)
+- [Full changelog](https://github.com/ferentin-net/terraform-provider-ferentin/blob/v0.1.0/CHANGELOG.md)
 
 CI checks Terraform and OpenTofu compatibility, unit tests, formatting,
 documentation, lint, and reachable dependency vulnerabilities. Live-platform
