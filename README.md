@@ -38,9 +38,10 @@ export FERENTIN_CLIENT_SECRET="<client-secret>"
 export FERENTIN_TENANT_ID="<tenant-id>"
 ```
 
-Create a `main.tf`. Replace the MCP provider UUID below with your catalog
-provider's UUID. Terraform will prompt for the public HTTPS URL of your
-OAuth-enabled MCP server:
+Create a `main.tf` to register Google Drive from the Ferentin catalog and
+grant Engineering access to search and read files. This example uses per-user
+Google OAuth: first configure your Google OAuth client for Google Drive in
+Ferentin; each caller connects their Google account before using the server.
 
 ```hcl
 terraform {
@@ -56,24 +57,28 @@ terraform {
 
 provider "ferentin" {}
 
-variable "mcp_endpoint" {
-  type        = string
-  description = "Public HTTPS URL of the upstream MCP server."
+data "ferentin_mcp_providers" "catalog" {}
+
+locals {
+  google_drive = one([
+    for p in data.ferentin_mcp_providers.catalog.providers : p.provider_id
+    if p.slug == "google-drive"
+  ])
 }
 
-resource "ferentin_mcp_server" "search" {
-  provider_id = "11111111-1111-4111-8111-111111111111"
-  name        = "team-search"
-  endpoint    = var.mcp_endpoint
+resource "ferentin_mcp_server" "google_drive" {
+  provider_id = local.google_drive
+  name        = "google-drive"
+  endpoint    = "https://drivemcp.googleapis.com/mcp/v1"
 
   transport_type         = "streamable_http"
   deployment_mode        = "public"
   upstream_auth_strategy = "oauth2_user"
 }
 
-resource "ferentin_mcp_policy" "engineering_search" {
-  name               = "engineering-search"
-  provider_instances = [ferentin_mcp_server.search.server_id]
+resource "ferentin_mcp_policy" "engineering_drive" {
+  name               = "engineering-google-drive"
+  provider_instances = [ferentin_mcp_server.google_drive.server_id]
 
   criteria = [{
     operator = "AND"
@@ -87,14 +92,17 @@ resource "ferentin_mcp_policy" "engineering_search" {
 
   effect = {
     type                  = "allow"
+    allowed_tools         = ["search_files", "read_file_content"]
     rate_limit_per_minute = 30
   }
 }
 ```
 
 The policy grants callers whose `groups` claim contains `Engineering` access
-to the server's tools, with a rate limit of 30 calls per minute. See the
-[MCP policy reference](docs/resources/mcp_policy.md) to restrict tool access.
+to the `search_files` and `read_file_content` tools, with a rate limit of 30
+calls per minute. Google still enforces each user's file permissions. For
+agent access without interactive Google sign-in, see the
+[keyless Google Drive example](examples/google-drive-keyless/).
 
 Initialize and review the planned changes:
 
@@ -113,6 +121,11 @@ Use OAuth2 client credentials for Infrastructure as Code (IaC). Set
 `FERENTIN_CLIENT_ID`, `FERENTIN_CLIENT_SECRET`, and `FERENTIN_TENANT_ID` as shown
 above; the provider obtains and renews access tokens automatically. In CI,
 supply the client secret through your CI secret store.
+
+The tenant ID lets the provider construct the tenant-specific token endpoint
+before requesting its first access token. It can be omitted when an explicit,
+tenant-specific `auth_url` is configured; the provider then derives the tenant
+from the returned token's `tid` claim.
 
 The same credentials can be set with the `client_id` and `client_secret`
 provider attributes. See the [provider reference](docs/index.md) for all
