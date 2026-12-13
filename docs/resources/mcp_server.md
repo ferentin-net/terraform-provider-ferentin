@@ -228,7 +228,7 @@ resource "ferentin_mcp_server" "drive_reports" {
 - `icon` (String) Icon identifier (Lucide / Simple Icons name) for console rendering.
 - `named_callers_required` (Boolean) Only named service accounts may call this server (ferentin-platform#3600). Its upstream credential is shared by every caller, so the upstream cannot tell callers apart and the MCP policy is the only per-caller control. When true, every enabled policy granting the server must name its callers (`client_id` equals or in), and every call must come from one of them with a client-credentials token; a person's session and a platform system client are refused.
 
-Valid only with `upstream_auth_strategy` `google_wif`, `cc_federated`, `static_bearer` or `custom_headers`, and never on an edge-routed server. Defaults to true for `google_wif` and false otherwise. A `google_wif` server whose identity is in `domain_delegation` mode cannot turn it off.
+Valid only with `upstream_auth_strategy` `google_wif`, `cc_federated`, `static_bearer` or `custom_headers`, and never on an edge-routed server. Defaults to true for `google_wif` and false otherwise, and can be turned off in either identity mode of a `google_wif` server.
 
 On create, true needs `callers`. On an existing server, turning it on is refused while any enabled, enforcing policy that grants the server (deny and `report_only` ones do not) does not name its callers, so apply the policy change first: a `ferentin_mcp_policy` that grants the server depends on it and is applied after it. Turning it off needs `policy:rw`, and is required before moving a restricted server to a per-user strategy or to edge routing.
 

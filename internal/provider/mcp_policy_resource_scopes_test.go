@@ -3,10 +3,13 @@ package provider
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-framework/attr"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/tfsdk"
 	"github.com/hashicorp/terraform-plugin-framework/types"
@@ -314,5 +317,39 @@ func TestMCPPolicyValidateConfig_ResourceScopes(t *testing.T) {
 				t.Errorf("errors %v do not contain %q", errs, tc.wantErr)
 			}
 		})
+	}
+}
+
+// A write that adds or changes rules in a tenant without the
+// data_access_controls feature is refused 400 (ferentin-platform 02d281418).
+// The diagnostic names resource_scopes and says how to clear the rules; any
+// other error keeps addSDKError's handling.
+func TestAddMCPPolicyWriteError_dataAccessControlsNotEnabled(t *testing.T) {
+	body := `{"status":400,"code":"data_access_controls_not_enabled","fieldErrors":{"resource_scopes":` +
+		`"data_access_controls_not_enabled: Data Access Controls is not enabled for this tenant."}}`
+	var diags diag.Diagnostics
+	addMCPPolicyWriteError(&diags, "Failed to update MCP policy",
+		fmt.Errorf("update: %w", &adminapi.HTTPError{Status: 400, Body: body}))
+	errs := diags.Errors()
+	if len(errs) != 1 {
+		t.Fatalf("want 1 error, got %v", errs)
+	}
+	if !strings.Contains(errs[0].Summary(), "Data Access Controls not enabled") ||
+		!strings.Contains(errs[0].Detail(), "Removing resource_scopes") {
+		t.Errorf("unexpected diagnostic: %s / %s", errs[0].Summary(), errs[0].Detail())
+	}
+	if wp, ok := errs[0].(diag.DiagnosticWithPath); !ok || !wp.Path().Equal(path.Root("resource_scopes")) {
+		t.Errorf("diagnostic not on resource_scopes: %#v", errs[0])
+	}
+
+	for _, err := range []error{
+		&adminapi.HTTPError{Status: 400, Body: `{"code":"resource_scopes_not_enforced"}`},
+		&adminapi.HTTPError{Status: 403, Body: `{"code":"data_access_controls_not_enabled"}`},
+	} {
+		var other diag.Diagnostics
+		addMCPPolicyWriteError(&other, "Failed to create MCP policy", err)
+		if e := other.Errors(); len(e) != 1 || strings.Contains(e[0].Summary(), "Data Access Controls") {
+			t.Errorf("%v: want the generic error, got %v", err, e)
+		}
 	}
 }

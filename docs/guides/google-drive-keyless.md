@@ -104,7 +104,7 @@ resource "ferentin_mcp_server" "drive" {
 ```
 
 - `endpoint` must be the catalog's own Google URL. The token goes nowhere else.
-- The server admits only named service accounts (`named_callers_required`, on by default for `google_wif`; it cannot be turned off while the identity is in `domain_delegation` mode). The create writes an MCP policy of the server's own, `Named callers: google-drive-reports (<id prefix>)`. It admits only the agents in `callers`, and only to the read tools the catalog names. Write tools stay off even if Google adds new ones.
+- The server admits only named service accounts (`named_callers_required`, on by default for `google_wif`; `named_callers_required = false` turns it off in either identity mode, with `policy:rw`). The create writes an MCP policy of the server's own, `Named callers: google-drive-reports (<id prefix>)`. It admits only the agents in `callers`, and only to the read tools the catalog names. Write tools stay off even if Google adds new ones.
 - The server asks Google for the catalog's default scopes (`drive.readonly`). Set `upstream_scopes_override` to ask for other catalog scopes within the identity's ceiling.
 
 ## 6. Test, which also resumes the server
