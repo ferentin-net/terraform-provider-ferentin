@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/ferentin-net/terraform-provider-ferentin/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ferentin-net/terraform-provider-ferentin/actions/workflows/ci.yml)
 
-Manage [Ferentin](https://ferentin.net) AI access, MCP servers, data protection,
+Manage [Ferentin](https://ferentin.com/) AI access, MCP servers, data protection,
 and policies for managed devices with Terraform or OpenTofu.
 
 [Documentation](docs/index.md) · [Examples](examples/) · [Releases](https://github.com/ferentin-net/terraform-provider-ferentin/releases) · [Changelog](CHANGELOG.md)
@@ -30,7 +30,8 @@ and the latest patch in each CLI's 1.11 release line.
 The following installation flow applies once the provider is indexed in the
 registries. Before publication, use the local installation instructions above.
 
-Set your Ferentin service-account credentials and tenant:
+[Create an IaC client](#create-an-iac-client) in the admin console, then set
+its credentials and your tenant ID:
 
 ```sh
 export FERENTIN_CLIENT_ID="<client-id>"
@@ -117,10 +118,41 @@ renews service-account access tokens automatically.
 
 ## Authentication
 
-Use OAuth2 client credentials for Infrastructure as Code (IaC). Set
-`FERENTIN_CLIENT_ID`, `FERENTIN_CLIENT_SECRET`, and `FERENTIN_TENANT_ID` as shown
-above; the provider obtains and renews access tokens automatically. In CI,
-supply the client secret through your CI secret store.
+Use OAuth2 client credentials for Infrastructure as Code (IaC). The provider
+obtains and renews access tokens automatically.
+
+### Create an IaC client
+
+1. Open [IaC Clients in the admin console](https://admin.ferentin.net/configuration/admin?tab=iac-clients)
+   for your tenant and select **Add IaC Client**.
+2. Choose **Terraform** or **OpenTofu**, review the generated **Client ID** and
+   **Display Name**, and select **Next**. Use a separate client for each
+   environment or pipeline.
+3. Under **IaC Role**, choose **Platform operator** (`ferentin.iac.operator`)
+   for the MCP server and policy example above. This role can apply platform
+   configuration changes, but cannot activate policies or change identity
+   settings. A separate plan-only job can use a **Read-only** client.
+4. Under **Authentication Method**, select **Client Secret**. Choose an
+   **Access Token Lifetime** (the console defaults to one hour), then select
+   **Create client**.
+5. Copy the full Client ID, including its `iac_` prefix (for example,
+   `iac_terraform`), and save the generated client secret when it is shown.
+   The secret is shown only once. Set `FERENTIN_CLIENT_ID`,
+   `FERENTIN_CLIENT_SECRET`, and `FERENTIN_TENANT_ID` as shown in the quick
+   start. In CI, supply the secret through your CI secret store.
+
+<details>
+<summary>Show console screenshots</summary>
+
+Choose the IaC tool and client identity:
+
+![Add IaC Client: select Terraform or OpenTofu and review the client identity](assets/screenshots/iac-client-basic-information.png)
+
+Choose the role and Client Secret authentication, then create the client:
+
+![IaC Client role and credentials: Platform operator and Client Secret selected](assets/screenshots/iac-client-role-and-credentials.png)
+
+</details>
 
 The tenant ID lets the provider construct the tenant-specific token endpoint
 before requesting its first access token. It can be omitted when an explicit,
