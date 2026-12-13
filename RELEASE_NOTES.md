@@ -34,7 +34,11 @@ archives with a filesystem mirror.
 ## Verify downloads
 
 The release includes platform ZIPs, a protocol 6 manifest, SHA-256 checksums,
-and a detached GPG signature covering the checksums and manifest.
+a per-platform SPDX JSON dependency inventory, and a detached GPG signature
+covering the archives, manifest, and inventories through the checksum list.
+A Sigstore provenance bundle connects the release artifacts to their GitHub
+Actions workflow and source commit. These provide verification evidence,
+not a guarantee that software is free of malware.
 
 Signing-key fingerprint: `98E5A633F3F82C6F3390F8AB2C63DB2AE02051E2`.
 The public key is in `keys/ferentin-provider-release.asc`. See SECURITY.md for

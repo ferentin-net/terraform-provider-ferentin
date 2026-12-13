@@ -101,6 +101,155 @@ FERENTIN_TEST_CLI=tofu go test -v -count=1 -timeout 5m ./internal/provider \
   -run '^(TestAcceptanceFixturesValidate|TestExamplesValidate)$'
 ```
 
+## Use with OpenTofu before registry publication
+
+Use the signed GitHub package through a local filesystem mirror. This does not
+require building the provider or access to its dependency sources. Install
+OpenTofu 1.11.1 or later, GitHub CLI (`gh`), GnuPG (`gpg`), and `curl` first.
+
+While `v0.1.0` is a draft, downloading it requires a GitHub account with access
+to draft releases in this repository. After it is published, the same commands
+work before registry indexing finishes.
+
+### Download and verify
+
+Start in a new working directory. The commands below target an Apple Silicon
+Mac. For an Intel Mac use `darwin_amd64`; for a Linux x86-64 machine use
+`linux_amd64`.
+
+```sh
+mkdir -p ferentin-tofu-local
+cd ferentin-tofu-local
+
+version=0.1.0
+platform=darwin_arm64
+archive="terraform-provider-ferentin_${version}_${platform}.zip"
+mkdir -p .provider-downloads
+
+gh release download "v${version}" \
+  --repo ferentin-net/terraform-provider-ferentin \
+  --pattern "$archive" \
+  --pattern "terraform-provider-ferentin_${version}_SHA256SUMS" \
+  --pattern "terraform-provider-ferentin_${version}_SHA256SUMS.sig" \
+  --pattern "${archive}.sbom.spdx.json" \
+  --pattern "v${version}.provenance.sigstore.json" \
+  --dir .provider-downloads
+
+curl -fsSL \
+  "https://raw.githubusercontent.com/ferentin-net/terraform-provider-ferentin/v${version}/keys/ferentin-provider-release.asc" \
+  -o .provider-downloads/public-key.asc
+
+gpg --show-keys --with-fingerprint .provider-downloads/public-key.asc
+```
+
+Confirm the full fingerprint is
+`98E5A633F3F82C6F3390F8AB2C63DB2AE02051E2` before importing it. Then verify the
+signature and the downloaded ZIP's checksum:
+
+```sh
+gpg --import .provider-downloads/public-key.asc
+gpg --verify \
+  ".provider-downloads/terraform-provider-ferentin_${version}_SHA256SUMS.sig" \
+  ".provider-downloads/terraform-provider-ferentin_${version}_SHA256SUMS"
+
+(
+  cd .provider-downloads
+  shasum -a 256 -c --ignore-missing \
+    "terraform-provider-ferentin_${version}_SHA256SUMS"
+)
+```
+
+The ZIP and its SBOM must report `OK`. `--ignore-missing` skips the other
+platforms and manifest, which were not downloaded. Verify the provenance of
+both downloaded payloads:
+
+```sh
+for payload in "$archive" "${archive}.sbom.spdx.json"; do
+  gh attestation verify ".provider-downloads/$payload" \
+    --bundle ".provider-downloads/v${version}.provenance.sigstore.json" \
+    --repo ferentin-net/terraform-provider-ferentin \
+    --signer-workflow ferentin-net/terraform-provider-ferentin/.github/workflows/release.yml \
+    --source-ref "refs/tags/v${version}"
+done
+```
+
+Inspect the SPDX JSON inventory to see the components Syft found in the
+package. For a stricter verification policy, also pass `--source-digest` with
+the full commit SHA you have reviewed. These checks establish release origin,
+integrity, and build provenance; they are not a malware guarantee. See
+[SECURITY.md](SECURITY.md#what-release-verification-establishes) for their limits.
+
+### Configure a local provider mirror
+
+Keep the ZIP packed in the mirror; do not rename or extract it:
+
+```sh
+mirror="$PWD/.provider-mirror"
+mkdir -p "$mirror/registry.opentofu.org/ferentin-net/ferentin"
+cp ".provider-downloads/$archive" \
+  "$mirror/registry.opentofu.org/ferentin-net/ferentin/"
+
+cat > local.tfrc <<EOF
+provider_installation {
+  filesystem_mirror {
+    path    = "$mirror"
+    include = ["registry.opentofu.org/ferentin-net/ferentin"]
+  }
+  direct {
+    exclude = ["registry.opentofu.org/ferentin-net/ferentin"]
+  }
+}
+EOF
+
+export TF_CLI_CONFIG_FILE="$PWD/local.tfrc"
+```
+
+The shell fills in the current directory when writing `local.tfrc`; there is no
+hardcoded user path. Keep `.provider-downloads/`, `.provider-mirror/`, and
+`local.tfrc` out of version control. The direct-install exclusion prevents
+OpenTofu from looking up Ferentin in the registry; other providers can still
+use their registries.
+
+Create `main.tf`:
+
+```hcl
+terraform {
+  required_version = ">= 1.11.1"
+
+  required_providers {
+    ferentin = {
+      source  = "ferentin-net/ferentin"
+      version = "= 0.1.0"
+    }
+  }
+}
+```
+
+Initialize and check the installed provider:
+
+```sh
+tofu init
+tofu validate
+tofu providers schema -json > provider-schema.json
+```
+
+`tofu init` can report `unauthenticated` for this local mirror: it has no
+registry signing-key metadata. The manual GPG and checksum verification above
+is therefore essential. Keep the generated `.terraform.lock.hcl` to pin the
+installed package. Its locally computed hashes may cover only this platform.
+
+To manage resources, add the authentication block and resources from the
+[quick start](README.md#quick-start) or [examples](examples/). Use an appropriate
+Ferentin tenant and credentials, run `tofu plan`, and review it before applying.
+The schema check above needs no platform credentials and does not apply any
+resources. Loading a provider for validation or planning executes its code.
+
+Once the registry listing is available, run `unset TF_CLI_CONFIG_FILE` to return
+to the default CLI configuration, then initialize from the registry. Remove the
+local override from any persistent shell configuration as well, if you saved it.
+See the [OpenTofu filesystem mirror documentation](https://opentofu.org/docs/cli/config/config-file/#explicit-installation-method-configuration)
+for the mirror layout and installation rules.
+
 ## Cutting a release
 
 1. Update [`CHANGELOG.md`](CHANGELOG.md): move `[Unreleased]` entries under a
@@ -124,9 +273,13 @@ FERENTIN_TEST_CLI=tofu go test -v -count=1 -timeout 5m ./internal/provider \
 
 4. Watch the **Release** workflow on GitHub Actions. When green, open the
    **draft** in the repository's GitHub Releases page. Confirm the notes and
-   download its platform ZIPs, manifest, `SHA256SUMS`, and `SHA256SUMS.sig`.
-   Check that the manifest and each ZIP appear in the checksum list, verify
-   all checksums, and verify the signature against the fingerprint above.
+   download its platform ZIPs, per-platform `.zip.sbom.spdx.json` inventories,
+   manifest, `SHA256SUMS`, `SHA256SUMS.sig`, and provenance bundle. Check that
+   the manifest, each ZIP, and each inventory appear in the checksum list;
+   verify all checksums and the GPG signature against the fingerprint above.
+   Verify provenance against this repository, the release workflow, the tag,
+   and the exact reviewed source commit. The Release workflow must be green
+   through attestation verification and provenance-bundle upload.
    The draft is not indexed by either registry.
 
 5. Publish the reviewed draft. The Terraform registry then picks it up once

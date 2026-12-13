@@ -13,6 +13,9 @@ First signed release candidate for `ferentin-net/ferentin`, with 25 resources
 and 22 data sources. Registry registration is pending.
 
 ### Added
+- **Release verification evidence:** per-platform SPDX JSON dependency inventories
+  are included in the signed checksums. Sigstore build-provenance attestations
+  bind the release artifacts to their source commit and release workflow.
 - **Named callers on `ferentin_mcp_server`** (ferentin-net/ferentin-platform#3600):
   `named_callers_required` admits only named service accounts to a server
   whose upstream credential is shared by every caller (`google_wif`,

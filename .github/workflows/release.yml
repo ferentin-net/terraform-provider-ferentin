@@ -12,6 +12,8 @@ on:
 
 permissions:
   contents: write   # goreleaser needs to create the GitHub release
+  id-token: write   # short-lived identity for Sigstore provenance signing
+  attestations: write
 
 env:
   GOPRIVATE: github.com/ferentin-net/*
@@ -47,6 +49,18 @@ jobs:
         with:
           gpg_private_key: ${{ secrets.GPG_PRIVATE_KEY }}
           passphrase: ${{ secrets.PASSPHRASE }}
+      - name: Install pinned SBOM generator
+        id: syft
+        uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56  # v0.24.4
+        with:
+          syft-version: v1.57.2
+      - name: Make Syft available to GoReleaser
+        env:
+          SYFT_COMMAND: ${{ steps.syft.outputs.cmd }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/syft-bin"
+          cp "$SYFT_COMMAND" "$RUNNER_TEMP/syft-bin/syft"
+          echo "$RUNNER_TEMP/syft-bin" >> "$GITHUB_PATH"
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de  # v7.3.0
         with:
           version: v2.20.5
@@ -54,3 +68,65 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GPG_FINGERPRINT: ${{ steps.import_gpg.outputs.fingerprint }}
+      - name: Verify signed payloads and dependency inventories
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          version="${RELEASE_TAG#v}"
+          prefix="terraform-provider-ferentin_${version}"
+          # Extra release files retain their source path in GoReleaser.
+          cp terraform-registry-manifest.json "dist/${prefix}_manifest.json"
+          cd dist
+          gpg --batch --status-fd 1 --verify "${prefix}_SHA256SUMS.sig" "${prefix}_SHA256SUMS" \
+            | grep -F '[GNUPG:] VALIDSIG 98E5A633F3F82C6F3390F8AB2C63DB2AE02051E2 '
+          sha256sum --check "${prefix}_SHA256SUMS"
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          archives = sorted(Path('.').glob('*.zip'))
+          if not archives:
+              raise SystemExit('No release archives found')
+          expected = set()
+          for archive in archives:
+              inventory = Path(archive.name + '.sbom.spdx.json')
+              document = json.loads(inventory.read_text())
+              if not document.get('spdxVersion', '').startswith('SPDX-2.') or not document.get('packages'):
+                  raise SystemExit('Missing or empty SPDX dependency inventory: ' + str(inventory))
+              expected.update([archive.name, inventory.name])
+          prefix = 'terraform-provider-ferentin_' + os.environ['RELEASE_TAG'].removeprefix('v')
+          expected.add(prefix + '_manifest.json')
+          covered = {line.split(maxsplit=1)[1].strip().lstrip('*')
+                     for line in Path(prefix + '_SHA256SUMS').read_text().splitlines()}
+          if covered != expected:
+              raise SystemExit('Signed checksum list must cover every ZIP, SBOM, and manifest exactly')
+          print('Verified', len(archives), 'platform packages and their signed dependency inventories')
+          PY
+      - name: Attest release artifact provenance
+        id: provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6  # v4.2.2
+        with:
+          subject-path: |
+            dist/*.zip
+            dist/*.sbom.spdx.json
+            dist/*_manifest.json
+            dist/*_SHA256SUMS
+            dist/*_SHA256SUMS.sig
+      - name: Verify provenance and attach its bundle to the draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PROVENANCE_BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          version="${RELEASE_TAG#v}"
+          gh attestation verify "dist/terraform-provider-ferentin_${version}_SHA256SUMS" \
+            --bundle "$PROVENANCE_BUNDLE" \
+            --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+            --source-ref "$GITHUB_REF" \
+            --source-digest "$GITHUB_SHA"
+          bundle="$RUNNER_TEMP/${RELEASE_TAG}.provenance.sigstore.json"
+          cp "$PROVENANCE_BUNDLE" "$bundle"
+          gh release upload "$RELEASE_TAG" "$bundle" --repo "$GITHUB_REPOSITORY"

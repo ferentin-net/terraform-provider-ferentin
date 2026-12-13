@@ -1,4 +1,4 @@
-# Ferentin Provider for Terraform and OpenTofu
+# Ferentin Provider
 
 [![CI](https://github.com/ferentin-net/terraform-provider-ferentin/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ferentin-net/terraform-provider-ferentin/actions/workflows/ci.yml)
 
@@ -10,7 +10,7 @@ and policies for managed devices with Terraform or OpenTofu.
 **Release status:** the first signed release, `v0.1.0`, is being prepared.
 Registry registration is pending. The provider is not yet available through
 `terraform init` or `tofu init` from the public registries. To try it before
-publication, follow the [local installation instructions](DEVELOPMENT.md#build--install-for-local-terraform).
+publication, follow the [local OpenTofu installation instructions](RELEASE.md#use-with-opentofu-before-registry-publication).
 
 ## Requirements
 

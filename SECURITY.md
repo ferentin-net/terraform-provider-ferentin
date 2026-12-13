@@ -83,6 +83,51 @@ key and passphrase must remain secret.
 
 ## Security Practices
 
+### What release verification establishes
+
+A valid release signature authenticates the checksum list to the signing key;
+matching checksums detect changes to the downloaded packages. These checks do
+not establish that the code is free of malicious behavior or vulnerabilities.
+CI tests intended behavior, and `govulncheck` checks for known vulnerabilities
+that affect this module's build. Neither is a malware certification.
+
+The release workflow generates an SPDX JSON software bill of materials
+(SBOM) for each platform ZIP using a pinned Syft version. These inventories
+are included in the GPG-signed checksum list. GitHub Actions also generates
+Sigstore build-provenance attestations for the archives, inventories, manifest,
+checksums, and detached signature. The release attaches the attestation bundle
+as `v<version>.provenance.sigstore.json`.
+
+Verify a downloaded ZIP against the expected repository, release workflow, and
+tag (replace the version and platform with the package you downloaded):
+
+```sh
+gh attestation verify terraform-provider-ferentin_0.1.0_darwin_arm64.zip \
+  --bundle v0.1.0.provenance.sigstore.json \
+  --repo ferentin-net/terraform-provider-ferentin \
+  --signer-workflow ferentin-net/terraform-provider-ferentin/.github/workflows/release.yml \
+  --source-ref refs/tags/v0.1.0
+```
+
+For a stricter policy, also use `--source-digest` with the full source commit
+SHA you have reviewed. Verify the `.zip.sbom.spdx.json` file with the same
+command before relying on its contents. The bundle's own integrity is checked
+by Sigstore verification; it is generated after the GPG checksum list and is
+not included in that list.
+
+Provenance establishes a connection to the source and build instructions;
+an SBOM lists discovered components and versions. Neither certifies the
+absence of malware or unknown vulnerabilities. Complete independent source
+review and rebuilding also require access to all dependency sources; some
+dependencies are private. A public provider repository alone does not provide
+that access.
+
+Provider plugins execute with the permissions of the user running Terraform
+or OpenTofu. Verify packages before running them and use appropriately scoped
+credentials for the environment being managed.
+
+### Implementation safeguards
+
 - **Secrets are write-only.** `ferentin_llm_provider`'s `api_key`,
   `credentials` and `external_id`, and `ferentin_workload_oauth_client`'s
   `client_secret` and `private_key_jwt_private_key` are write-only arguments:
