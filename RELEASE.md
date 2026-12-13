@@ -3,9 +3,20 @@
 The Ferentin Terraform provider follows tag-driven releases. Pushing a
 `vX.Y.Z` tag invokes [`.github/workflows/release.yml`](.github/workflows/release.yml),
 which runs goreleaser, signs the checksum file with the org GPG key, and
-creates a GitHub release that both the Terraform and OpenTofu registries ingest
-after their separate one-time registrations. Both use the same release assets
-and signing key; no second build is needed.
+creates a signed **draft** GitHub release. Review its assets and release notes
+before publishing it. Both registries ingest the published release after their
+separate one-time registrations. Both use the same release assets and signing
+key; no second build is needed.
+
+## Current signing key
+
+- Fingerprint: `98E5A633F3F82C6F3390F8AB2C63DB2AE02051E2`.
+- [ASCII-armored public key](keys/ferentin-provider-release.asc).
+- RSA 4096-bit; expires December 12, 2028. Extend or rotate it before expiry,
+  and register the updated public key with both registries.
+
+The private key and passphrase are configured as GitHub Actions secrets. Their
+names are `GPG_PRIVATE_KEY` and `PASSPHRASE`; never commit their values.
 
 ## One-time setup (registry publishing)
 
@@ -38,8 +49,9 @@ publishing uses the workflow's built-in `GITHUB_TOKEN` with `contents: write`.
 4. Upload the **public key** at `User Settings → Signing Keys`: choose the
    `ferentin-net` namespace and paste the contents of `public.asc`.
 
-5. Replace the "published with the first signed release" placeholder in
-   [`SECURITY.md`](SECURITY.md#verifying-a-release) with the key's fingerprint.
+5. Record the key's fingerprint in
+   [`SECURITY.md`](SECURITY.md#verifying-a-release) and add its public key under
+   `keys/`. These are already recorded for the current key above.
 
 6. Cut the first release (below). Once its GitHub release is up, go to
    `Publish → Provider` on the registry and select this repo. The registry
@@ -92,11 +104,13 @@ FERENTIN_TEST_CLI=tofu go test -v -count=1 -timeout 5m ./internal/provider \
 ## Cutting a release
 
 1. Update [`CHANGELOG.md`](CHANGELOG.md): move `[Unreleased]` entries under a
-   new `[X.Y.Z] - YYYY-MM-DD` heading.
-2. Commit & push the changelog:
+   new `[X.Y.Z] - YYYY-MM-DD` heading. Update [`RELEASE_NOTES.md`](RELEASE_NOTES.md)
+   with the version's highlights, requirements, and installation status; the
+   workflow uses this file as the GitHub release description.
+2. Commit & push the release preparation, then require green CI for that commit:
 
    ```sh
-   git add CHANGELOG.md
+   git add CHANGELOG.md RELEASE_NOTES.md
    git commit -m "Release vX.Y.Z"
    git push origin main
    ```
@@ -108,12 +122,19 @@ FERENTIN_TEST_CLI=tofu go test -v -count=1 -timeout 5m ./internal/provider \
    git push origin vX.Y.Z
    ```
 
-4. Watch the **Release** workflow on GitHub Actions. When green, the GitHub
-   release will appear at `https://github.com/ferentin-net/terraform-provider-ferentin/releases/tag/vX.Y.Z`
-   and the Terraform registry will pick it up within a few minutes. OpenTofu
-   indexes the same release after its registration has been approved.
+4. Watch the **Release** workflow on GitHub Actions. When green, open the
+   **draft** in the repository's GitHub Releases page. Confirm the notes and
+   download its platform ZIPs, manifest, `SHA256SUMS`, and `SHA256SUMS.sig`.
+   Check that the manifest and each ZIP appear in the checksum list, verify
+   all checksums, and verify the signature against the fingerprint above.
+   The draft is not indexed by either registry.
 
-5. Verify the published version in **separate clean directories** for Terraform
+5. Publish the reviewed draft. The Terraform registry then picks it up once
+   registered; OpenTofu indexes the same release after its registration has
+   been approved. Update the README's availability statement only after
+   checking the live registry listings.
+
+6. Verify the published version in **separate clean directories** for Terraform
    and OpenTofu, without local `dev_overrides`. Create this `main.tf` in each
    directory, replacing `X.Y.Z` with the exact released version:
 

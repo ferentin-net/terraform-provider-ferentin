@@ -49,3 +49,6 @@ terraform-provider-ferentin_v*
 
 # Built by `make lint` — a version+toolchain-stamped golangci-lint.
 .tools/
+
+# GoReleaser build artifacts
+dist/

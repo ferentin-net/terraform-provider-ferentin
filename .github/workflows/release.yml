@@ -2,8 +2,8 @@ name: Release
 
 # Tag-driven release: pushing a vX.Y.Z tag invokes goreleaser, which builds
 # multi-arch binaries, signs the checksum file, and creates a GitHub
-# release. The Terraform registry picks up the new version from the GitHub
-# release event.
+# draft release. Publish the draft after reviewing its signed artifacts;
+# registered Terraform and OpenTofu providers then ingest the release.
 
 on:
   push:
@@ -50,7 +50,7 @@ jobs:
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de  # v7.3.0
         with:
           version: v2.20.5
-          args: release --clean
+          args: release --clean --release-notes RELEASE_NOTES.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GPG_FINGERPRINT: ${{ steps.import_gpg.outputs.fingerprint }}

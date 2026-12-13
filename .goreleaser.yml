@@ -45,6 +45,9 @@ archives:
     name_template: '{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}'
 
 checksum:
+  extra_files:
+    - glob: 'terraform-registry-manifest.json'
+      name_template: '{{ .ProjectName }}_{{ .Version }}_manifest.json'
   name_template: '{{ .ProjectName }}_{{ .Version }}_SHA256SUMS'
   algorithm: sha256
 
@@ -60,8 +63,8 @@ signs:
       - "${artifact}"
 
 release:
-  # Goreleaser creates a GitHub release; the Terraform registry watches
-  # release events to ingest the new version.
+  # Review signed artifacts before publishing the draft to the registries.
+  draft: true
   extra_files:
     - glob: 'terraform-registry-manifest.json'
       name_template: '{{ .ProjectName }}_{{ .Version }}_manifest.json'

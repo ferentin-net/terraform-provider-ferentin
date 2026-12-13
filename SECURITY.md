@@ -69,14 +69,17 @@ it (`SHA256SUMS.sig`). The Terraform registry verifies that signature on
 `terraform init`. To verify a download by hand:
 
 ```sh
+gpg --import keys/ferentin-provider-release.asc
 gpg --verify terraform-provider-ferentin_<version>_SHA256SUMS.sig \
              terraform-provider-ferentin_<version>_SHA256SUMS
 shasum -a 256 -c terraform-provider-ferentin_<version>_SHA256SUMS --ignore-missing
 ```
 
-Signing key fingerprint: **published with the first signed release.** Until
-then, no release of this provider exists, and anything claiming to be one is
-not ours.
+Signing key fingerprint: **`98E5A633F3F82C6F3390F8AB2C63DB2AE02051E2`**.
+The [public signing key](keys/ferentin-provider-release.asc) is RSA 4096-bit,
+created December 13, 2026, and expires December 12, 2028. Check this fingerprint
+before trusting a release signature. The public key can be shared; its private
+key and passphrase must remain secret.
 
 ## Security Practices
 

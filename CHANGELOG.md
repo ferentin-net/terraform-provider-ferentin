@@ -7,6 +7,11 @@ the provider adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-13
+
+First signed release candidate for `ferentin-net/ferentin`, with 25 resources
+and 22 data sources. Registry registration is pending.
+
 ### Added
 - **Named callers on `ferentin_mcp_server`** (ferentin-net/ferentin-platform#3600):
   `named_callers_required` admits only named service accounts to a server
@@ -84,11 +89,7 @@ the provider adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   provider is not yet listed in the OpenTofu registry; see
   [RELEASE.md](RELEASE.md) for registration.
 
-## [0.1.0] - 2026-11-28
-
-First public release, published to the Terraform registry as
-`ferentin-net/ferentin`. It covers 23 resources and 20 data sources, listed in
-the [README](README.md#resources--data-sources).
+### Pre-release development
 
 The entries below record what changed while the provider was in development.
 The breaking changes apply only to configs written against pre-release builds.
