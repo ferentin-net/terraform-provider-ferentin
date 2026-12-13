@@ -78,8 +78,8 @@ Three mutually exclusive auth modes — pick whichever fits the caller. All thre
 
 | Mode | Provider attributes | When to use |
 | --- | --- | --- |
-| **Shared profile** *(recommended for interactive users)* | `profile`, optional `shared_config_file` | Local development. Reuses the `ferentin` CLI's stored tokens; auto-refreshes via the stored refresh_token. |
-| **OAuth2 client_credentials** *(recommended for CI / service accounts)* | `client_id`, `client_secret`, optional `auth_url` | Long-running automation. Mints fresh tokens on demand; refreshes ~60s before expiry. |
+| **Shared profile** *(recommended for interactive users)* | `profile` | Reuses the Ferentin CLI's stored credentials and refreshes tokens automatically. |
+| **OAuth2 client_credentials** *(recommended for CI / service accounts)* | `client_id`, `client_secret` | Service-account authentication for automation, with automatic token renewal. |
 | **Pre-minted bearer token** | `token` | Tests, one-off applies, environments that pre-provision a short-lived token. |
 
 Full provider attribute reference at [`docs/index.md`](docs/index.md).
@@ -119,19 +119,19 @@ resource documentation and [changelog](CHANGELOG.md) for platform prerequisites.
 
 ## Environment variables
 
-Every provider-block attribute has a matching env-var fallback. Attribute wins when both are set.
+Common environment variables are listed below. Provider attributes take
+precedence when both are set.
 
 | Env var | Provider attribute |
 | --- | --- |
 | `FERENTIN_ENDPOINT` | `endpoint` *(defaults to `https://api.ferentin.net`)* |
 | `FERENTIN_TENANT_ID` | `tenant_id` *(defaults to JWT `tid` claim)* |
-| `FERENTIN_PROFILE` | `profile` |
-| `FERENTIN_SHARED_CONFIG_FILE` | `shared_config_file` *(defaults to `~/.ferentin/.ferentin.yaml`)* |
 | `FERENTIN_TOKEN` | `token` |
 | `FERENTIN_CLIENT_ID` | `client_id` |
 | `FERENTIN_CLIENT_SECRET` | `client_secret` |
-| `FERENTIN_AUTH_URL` | `auth_url` |
-| `FERENTIN_INSECURE_SKIP_VERIFY` | `insecure_skip_verify` |
+
+For advanced profile, authentication-endpoint, and TLS settings, see the
+[provider configuration reference](docs/index.md#schema).
 
 ## Support and security
 
