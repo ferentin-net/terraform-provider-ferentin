@@ -75,6 +75,8 @@ and 22 data sources. Registry registration is pending.
   `data-access-controls` guide and example.
 
 ### Changed
+- **Dependency refresh:** updated the pinned API SDK and 14 other dependency
+  modules, including Go networking, cryptography, and gRPC libraries.
 - **Terraform 1.11.1 is the documented minimum.** Terraform 1.11.0 cannot plan
   a write-only argument set from a variable declared both `ephemeral = true`
   and `sensitive = true`, the natural way to pass `api_key`, `credentials`,

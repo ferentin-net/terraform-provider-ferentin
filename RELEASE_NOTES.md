@@ -1,3 +1,4 @@
+<!-- The release workflow fills in the source and run placeholders below. -->
 # Ferentin Provider v0.1.0
 
 The first signed release candidate of the Ferentin provider for Terraform and
@@ -21,8 +22,9 @@ tenant.
 - Matching Ferentin platform features for the resources you use; Data Access
   Controls requires the tenant's Data Access Controls add-on.
 
-Resource credential inputs use write-only attributes. Authentication supports
-Ferentin CLI profiles, OAuth client credentials, and bearer tokens.
+Resource credential inputs use write-only attributes. Use a Ferentin IaC
+client ID and client secret to authenticate; see the
+[IaC client setup instructions](https://github.com/ferentin-net/terraform-provider-ferentin/blob/v0.1.0/README.md#create-an-iac-client).
 
 ## Installation status
 
@@ -61,7 +63,7 @@ gh attestation verify terraform-provider-ferentin_0.1.0_darwin_arm64.zip \
   --repo ferentin-net/terraform-provider-ferentin \
   --signer-workflow ferentin-net/terraform-provider-ferentin/.github/workflows/release.yml \
   --source-ref refs/tags/v0.1.0 \
-  --source-digest 3fb5640932201464eb88ea7c40c0a2db6a7e5fd1
+  --source-digest @@SOURCE_SHA@@
 ```
 
 Verify the `.zip.sbom.spdx.json` file with the same command before relying on
@@ -69,9 +71,9 @@ its inventory. See [what verification establishes and its limits](https://github
 
 ## Source and validation
 
-- [Release source commit](https://github.com/ferentin-net/terraform-provider-ferentin/commit/3fb5640932201464eb88ea7c40c0a2db6a7e5fd1)
-- [Release build and provenance workflow](https://github.com/ferentin-net/terraform-provider-ferentin/actions/runs/49171876161)
-- [CI results](https://github.com/ferentin-net/terraform-provider-ferentin/actions/runs/49171565557)
+- [Release source commit](https://github.com/ferentin-net/terraform-provider-ferentin/commit/@@SOURCE_SHA@@)
+- [Release build and provenance workflow](@@RELEASE_RUN_URL@@)
+- [CI results](https://github.com/ferentin-net/terraform-provider-ferentin/commit/@@SOURCE_SHA@@/checks)
 - [Full changelog](https://github.com/ferentin-net/terraform-provider-ferentin/blob/v0.1.0/CHANGELOG.md)
 
 CI checks Terraform and OpenTofu compatibility, unit tests, formatting,

@@ -1,4 +1,4 @@
-# Ferentin Provider
+# <img src="assets/terraform.svg" alt="Terraform logo" width="36" height="41"> Terraform Provider for Ferentin
 
 [![CI](https://github.com/ferentin-net/terraform-provider-ferentin/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ferentin-net/terraform-provider-ferentin/actions/workflows/ci.yml)
 

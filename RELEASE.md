@@ -255,7 +255,9 @@ for the mirror layout and installation rules.
 1. Update [`CHANGELOG.md`](CHANGELOG.md): move `[Unreleased]` entries under a
    new `[X.Y.Z] - YYYY-MM-DD` heading. Update [`RELEASE_NOTES.md`](RELEASE_NOTES.md)
    with the version's highlights, requirements, and installation status; the
-   workflow uses this file as the GitHub release description.
+   workflow uses this file as the GitHub release description, filling in
+   `@@SOURCE_SHA@@` and `@@RELEASE_RUN_URL@@` with the exact build's source
+   commit and workflow URL.
 2. Commit & push the release preparation, then require green CI for that commit:
 
    ```sh

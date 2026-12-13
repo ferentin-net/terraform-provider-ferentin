@@ -61,10 +61,29 @@ jobs:
           mkdir -p "$RUNNER_TEMP/syft-bin"
           cp "$SYFT_COMMAND" "$RUNNER_TEMP/syft-bin/syft"
           echo "$RUNNER_TEMP/syft-bin" >> "$GITHUB_PATH"
+      - name: Fill release notes with this build's source and workflow
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+          RELEASE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+
+          notes = Path('RELEASE_NOTES.md').read_text()
+          for key in ('SOURCE_SHA', 'RELEASE_RUN_URL'):
+              placeholder = '@@' + key + '@@'
+              if placeholder not in notes:
+                  raise SystemExit('Missing release notes placeholder: ' + key)
+              notes = notes.replace(placeholder, os.environ[key])
+          if '@@' in notes:
+              raise SystemExit('Unresolved release notes placeholder')
+          Path(os.environ['RUNNER_TEMP'], 'release-notes.md').write_text(notes)
+          PY
       - uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de  # v7.3.0
         with:
           version: v2.20.5
-          args: release --clean --release-notes RELEASE_NOTES.md
+          args: release --clean --release-notes "${{ runner.temp }}/release-notes.md"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GPG_FINGERPRINT: ${{ steps.import_gpg.outputs.fingerprint }}
