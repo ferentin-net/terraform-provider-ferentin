@@ -77,4 +77,6 @@ release:
       name_template: '{{ .ProjectName }}_{{ .Version }}_manifest.json'
 
 changelog:
-  disable: true   # CHANGELOG.md is hand-maintained per Keep-A-Changelog.
+  # The workflow supplies hand-maintained notes through --release-notes.
+  # Disabling this stage also discards that file and leaves the draft blank.
+  disable: false

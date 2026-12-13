@@ -149,3 +149,18 @@ jobs:
           bundle="$RUNNER_TEMP/${RELEASE_TAG}.provenance.sigstore.json"
           cp "$PROVENANCE_BUNDLE" "$bundle"
           gh release upload "$RELEASE_TAG" "$bundle" --repo "$GITHUB_REPOSITORY"
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+
+          release = json.loads(subprocess.check_output([
+              'gh', 'release', 'view', os.environ['RELEASE_TAG'],
+              '--repo', os.environ['GITHUB_REPOSITORY'], '--json', 'body,isDraft',
+          ], text=True))
+          expected = Path(os.environ['RUNNER_TEMP'], 'release-notes.md').read_text()
+          if not release['isDraft'] or release['body'].strip() != expected.strip():
+              raise SystemExit('Draft release description does not match the source-bound release notes')
+          print('Verified draft release description and source links')
+          PY
