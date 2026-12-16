@@ -93,7 +93,9 @@ that affect this module's build. Neither is a malware certification.
 
 The release workflow generates an SPDX JSON software bill of materials
 (SBOM) for each platform ZIP using a pinned Syft version. These inventories
-are included in the GPG-signed checksum list. GitHub Actions also generates
+are separate release assets; starting with v0.1.1, the Registry-compatible
+GPG-signed checksum list covers only platform ZIPs and the manifest. Verify
+the inventories using Sigstore provenance instead. GitHub Actions generates
 Sigstore build-provenance attestations for the archives, inventories, manifest,
 checksums, and detached signature. The release attaches the attestation bundle
 as `v<version>.provenance.sigstore.json`.

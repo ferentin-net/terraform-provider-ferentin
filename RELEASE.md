@@ -107,9 +107,9 @@ Use the signed GitHub package through a local filesystem mirror. This does not
 require building the provider or access to its dependency sources. Install
 OpenTofu 1.11.1 or later, GitHub CLI (`gh`), GnuPG (`gpg`), and `curl` first.
 
-While `v0.1.0` is a draft, downloading it requires a GitHub account with access
-to draft releases in this repository. After it is published, the same commands
-work before registry indexing finishes.
+Downloading a draft requires a GitHub account with access to draft releases
+in this repository. After publication, the same commands work before registry
+indexing finishes.
 
 ### Download and verify
 
@@ -121,7 +121,7 @@ Mac. For an Intel Mac use `darwin_amd64`; for a Linux x86-64 machine use
 mkdir -p ferentin-tofu-local
 cd ferentin-tofu-local
 
-version=0.1.0
+version=0.1.1
 platform=darwin_arm64
 archive="terraform-provider-ferentin_${version}_${platform}.zip"
 mkdir -p .provider-downloads
@@ -159,9 +159,10 @@ gpg --verify \
 )
 ```
 
-The ZIP and its SBOM must report `OK`. `--ignore-missing` skips the other
-platforms and manifest, which were not downloaded. Verify the provenance of
-both downloaded payloads:
+The ZIP must report `OK`. `--ignore-missing` skips the other platforms and
+manifest, which were not downloaded. Starting with v0.1.1, SBOMs are excluded
+from the Registry checksum list. Verify the provenance of both the ZIP and
+its SBOM:
 
 ```sh
 for payload in "$archive" "${archive}.sbom.spdx.json"; do
@@ -219,7 +220,7 @@ terraform {
   required_providers {
     ferentin = {
       source  = "ferentin-net/ferentin"
-      version = "= 0.1.0"
+      version = "= 0.1.1"
     }
   }
 }
@@ -277,7 +278,7 @@ for the mirror layout and installation rules.
    **draft** in the repository's GitHub Releases page. Confirm the notes and
    download its platform ZIPs, per-platform `.zip.sbom.spdx.json` inventories,
    manifest, `SHA256SUMS`, `SHA256SUMS.sig`, and provenance bundle. Check that
-   the manifest, each ZIP, and each inventory appear in the checksum list;
+   only the manifest and each ZIP appear in the Registry checksum list;
    verify all checksums and the GPG signature against the fingerprint above.
    Verify provenance against this repository, the release workflow, the tag,
    and the exact reviewed source commit. The Release workflow must be green

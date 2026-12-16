@@ -41,7 +41,8 @@ builds:
     binary: '{{ .ProjectName }}_v{{ .Version }}'
 
 archives:
-  - formats: [zip]
+  - id: provider-packages
+    formats: [zip]
     name_template: '{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}'
 
 sboms:
@@ -52,6 +53,10 @@ sboms:
     args: ['${artifact}', '--output', 'spdx-json=${document}']
 
 checksum:
+  # The Registry treats this as the provider package list and rejects SBOMs.
+  # Keep inventories as release assets covered by Sigstore provenance instead.
+  ids:
+    - provider-packages
   extra_files:
     - glob: 'terraform-registry-manifest.json'
       name_template: '{{ .ProjectName }}_{{ .Version }}_manifest.json'

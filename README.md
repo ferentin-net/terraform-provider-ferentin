@@ -7,8 +7,9 @@ and policies for managed devices with Terraform or OpenTofu.
 
 [Documentation](docs/index.md) · [Examples](examples/) · [Releases](https://github.com/ferentin-net/terraform-provider-ferentin/releases) · [Changelog](CHANGELOG.md)
 
-**Release status:** the first signed release, `v0.1.0`, is being prepared.
-Registry registration is pending. The provider is not yet available through
+**Release status:** `v0.1.0` is published on GitHub; registry ingestion failed.
+The `v0.1.1` packaging fix is being prepared.
+Public registry availability is pending. The provider is not yet available through
 `terraform init` or `tofu init` from the public registries. To try it before
 publication, follow the [local OpenTofu installation instructions](RELEASE.md#use-with-opentofu-before-registry-publication).
 

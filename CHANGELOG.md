@@ -7,6 +7,15 @@ the provider adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-16
+
+### Fixed
+- Restrict the Registry's signed checksum list to provider ZIPs and the manifest.
+  Including SBOM entries caused v0.1.0 ingestion to fail with "missing files in
+  request body". Per-platform SPDX inventories remain separate release assets
+  covered by Sigstore provenance. Update release verification to enforce the
+  Registry-compatible layout.
+
 ## [0.1.0] - 2026-12-13
 
 First signed release candidate for `ferentin-net/ferentin`, with 25 resources
@@ -1153,5 +1162,6 @@ The breaking changes apply only to configs written against pre-release builds.
   when the user bumps the corresponding `*_wo_version` companion, matching
   the documented rotation contract.
 
-[Unreleased]: https://github.com/ferentin-net/terraform-provider-ferentin/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/ferentin-net/terraform-provider-ferentin/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/ferentin-net/terraform-provider-ferentin/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/ferentin-net/terraform-provider-ferentin/releases/tag/v0.1.0
