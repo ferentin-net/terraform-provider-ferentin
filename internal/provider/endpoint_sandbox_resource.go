@@ -191,9 +191,10 @@ func (r *EndpointSandboxResource) Schema(_ context.Context, _ resource.SchemaReq
 			"filesystem": schema.SingleNestedAttribute{
 				MarkdownDescription: "Folders sandboxed commands may write or must not touch. **Omit the " +
 					"block** to keep the devices' credential template: they deny `~/.ssh`, `~/.aws`, " +
-					"`~/.gnupg`, `~/.config/gh`, `~/.config/gcloud` and `~/Library/Keychains` (see " +
-					"`default_denied_paths`; agents before the release after 1.6.69 leave out " +
-					"`~/.config/gcloud`) and allow nothing extra writable. Present, it is taken as written.",
+					"`~/.gnupg`, `~/.config/gh`, `~/.config/gcloud`, `~/.azure` and `~/Library/Keychains` " +
+					"(see `default_denied_paths`; agents before the release after 1.6.69 leave out " +
+					"`~/.config/gcloud` and `~/.azure`) and allow nothing extra writable. Present, it is " +
+					"taken as written.",
 				Optional: true,
 				Attributes: map[string]schema.Attribute{
 					"writable": schema.SetAttribute{

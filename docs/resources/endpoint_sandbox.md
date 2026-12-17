@@ -49,11 +49,11 @@ resource "ferentin_endpoint_sandbox" "this" {
   }
 
   # Omit this block to keep the devices' credential template (~/.ssh, ~/.aws,
-  # ~/.gnupg, ~/.config/gh, ~/.config/gcloud, ~/Library/Keychains). Set, it is
-  # taken as written, so restate the template if you still want it.
+  # ~/.gnupg, ~/.config/gh, ~/.config/gcloud, ~/.azure, ~/Library/Keychains).
+  # Set, it is taken as written, so restate the template if you still want it.
   filesystem = {
     writable = ["~/.cache/pip", "/opt/build-cache"]
-    denied   = ["~/.ssh", "~/.aws", "~/.gnupg", "~/.config/gh", "~/.config/gcloud", "~/Library/Keychains", "~/secrets"]
+    denied   = ["~/.ssh", "~/.aws", "~/.gnupg", "~/.config/gh", "~/.config/gcloud", "~/.azure", "~/Library/Keychains", "~/secrets"]
   }
 
   allowed_domains = ["registry.npmjs.org", "pypi.org", "*.githubusercontent.com"]
@@ -75,7 +75,7 @@ resource "ferentin_endpoint_sandbox" "this" {
 
 The platform trims, lowercases and strips trailing dots; Terraform keeps your spelling here and the platform's in `stored_allowed_domains`.
 - `description` (String) Free-form admin note. Never reaches the device. At most 500 characters.
-- `filesystem` (Attributes) Folders sandboxed commands may write or must not touch. **Omit the block** to keep the devices' credential template: they deny `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config/gh`, `~/.config/gcloud` and `~/Library/Keychains` (see `default_denied_paths`; agents before the release after 1.6.69 leave out `~/.config/gcloud`) and allow nothing extra writable. Present, it is taken as written. (see [below for nested schema](#nestedatt--filesystem))
+- `filesystem` (Attributes) Folders sandboxed commands may write or must not touch. **Omit the block** to keep the devices' credential template: they deny `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config/gh`, `~/.config/gcloud`, `~/.azure` and `~/Library/Keychains` (see `default_denied_paths`; agents before the release after 1.6.69 leave out `~/.config/gcloud` and `~/.azure`) and allow nothing extra writable. Present, it is taken as written. (see [below for nested schema](#nestedatt--filesystem))
 - `include_derived_domains` (Boolean) Also allow the hosts the tenant already allows elsewhere: unconditioned allow destination rules, approved MCP servers and the Ferentin gateway. Derived hosts come after yours and are cut first if the list would pass 256. Default `true`.
 - `tenant_id` (String)
 - `tools` (Attributes Map) Per AI tool, keyed by the hook vendor's name: `claude-code`, `codex`, `copilot`, `cursor`, `antigravity`. A tool absent from the map, or with `enabled = false`, is left to whoever else manages its sandbox. (see [below for nested schema](#nestedatt--tools))
