@@ -13,11 +13,11 @@ resource "ferentin_endpoint_sandbox" "this" {
   }
 
   # Omit this block to keep the devices' credential template (~/.ssh, ~/.aws,
-  # ~/.gnupg, ~/.config/gh, ~/Library/Keychains). Set, it is taken as written,
-  # so restate the template if you still want it.
+  # ~/.gnupg, ~/.config/gh, ~/.config/gcloud, ~/Library/Keychains). Set, it is
+  # taken as written, so restate the template if you still want it.
   filesystem = {
     writable = ["~/.cache/pip", "/opt/build-cache"]
-    denied   = ["~/.ssh", "~/.aws", "~/.gnupg", "~/.config/gh", "~/Library/Keychains", "~/secrets"]
+    denied   = ["~/.ssh", "~/.aws", "~/.gnupg", "~/.config/gh", "~/.config/gcloud", "~/Library/Keychains", "~/secrets"]
   }
 
   allowed_domains = ["registry.npmjs.org", "pypi.org", "*.githubusercontent.com"]

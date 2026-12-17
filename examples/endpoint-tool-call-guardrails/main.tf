@@ -130,8 +130,9 @@ resource "ferentin_endpoint_sandbox" "agents" {
   include_derived_domains = true
 
   # No filesystem block: devices keep their credential template, which denies
-  # ~/.ssh, ~/.aws, ~/.gnupg, ~/.config/gh and ~/Library/Keychains. Set one to
-  # replace it, and restate the template if you still want it.
+  # ~/.ssh, ~/.aws, ~/.gnupg, ~/.config/gh, ~/.config/gcloud and
+  # ~/Library/Keychains. Set one to replace it, and restate the template if you
+  # still want it.
 
   description = "Coding agents: package registries only"
 }
