@@ -7,7 +7,7 @@ description: |-
   ~> approved_only = true applies to every device in the tenant. People lose the skills they installed themselves in each agent that supports the lock, until it is turned off. Assign the skills they need first.
   ~> Destroy does not turn the lock off. The platform cannot delete this setting, so destroying the resource leaves it in force, with a warning. Apply approved_only = false first to turn it off.
   Needs skills:r and skills:distribute.
-  ~> The platform's built-in ferentin.iac.* roles do not hold the skills:* scopes, so a service account that has only those roles is refused with 403. A tenant administrator holds them. The tenant must also have the skills feature on.
+  ~> The platform's built-in ferentin.iac.* roles do not hold the skills:* scopes, so a service account that has only those roles is refused with 403. A tenant administrator holds them, and can add them to a service account ../guides/managed-skills.md#give-a-service-account-the-scopes. The tenant must also have the skills feature on.
   Import
   
   terraform import ferentin_managed_skills_settings.this <tenant_id>
@@ -23,7 +23,7 @@ Whether managed devices may use only the skills your organization distributes. O
 
 Needs `skills:r` and `skills:distribute`.
 
-~> The platform's built-in `ferentin.iac.*` roles do not hold the `skills:*` scopes, so a service account that has only those roles is refused with 403. A tenant administrator holds them. The tenant must also have the skills feature on.
+~> The platform's built-in `ferentin.iac.*` roles do not hold the `skills:*` scopes, so a service account that has only those roles is refused with 403. A tenant administrator holds them, and can [add them to a service account](../guides/managed-skills.md#give-a-service-account-the-scopes). The tenant must also have the skills feature on.
 
 ## Import
 

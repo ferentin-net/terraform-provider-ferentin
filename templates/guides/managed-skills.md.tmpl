@@ -22,8 +22,44 @@ The configuration is the [`managed-skills`](https://github.com/ferentin-net/terr
 
 - Devices enrolled and running the Ferentin endpoint agent **1.6.73 or later** on macOS or Linux.
 - The tenant has the skills feature on.
-- The provider signs in as a principal that holds `skills:r`, `skills:rw` and `skills:distribute`. A tenant administrator does. The built-in `ferentin.iac.*` roles do not, so a service account with only those roles is refused with 403. Whoever uploads a version cannot approve it, so have someone else review. Deleting a skill that is published or has an approved version also needs `skills:publish`. Without it, `terraform destroy` removes the assignments and then fails on the skill.
+- The provider signs in as a principal that holds `skills:r`, `skills:rw` and `skills:distribute`. A tenant administrator does. The built-in `ferentin.iac.*` roles do not, so a service account needs the scopes [added to it](#give-a-service-account-the-scopes), or it is refused with 403. Whoever uploads a version cannot approve it, so have someone else review. Deleting a skill that is published or has an approved version also needs `skills:publish`, which a service account [should not have](#give-a-service-account-the-scopes). Without it, `terraform destroy` removes the assignments and then fails on the skill.
 - Each skill is a folder with a `SKILL.md` at its top level, whose frontmatter has a `name` in lower-case words joined by hyphens.
+
+## Give a service account the scopes
+
+A service account gets the scopes of its role and any listed on the account itself. The admin console has no field for that list, so an administrator who holds `clients:rw`, as a tenant administrator does, sets it through the admin API. The provider needs no change: it receives the new scopes the next time it signs in.
+
+Get an administrator's access token with the Ferentin CLI. `admin elevate` opens the browser, and the token it gives lasts only a short time:
+
+```sh
+ferentin login
+ferentin admin elevate
+ADMIN_TOKEN="$(ferentin token)"
+```
+
+A session from `ferentin login --dpop` does not work here, because `curl` cannot prove that it holds the token's key.
+
+Then read the account's record, add the scopes and send it back:
+
+```sh
+# CLIENT_ID is the service account's client ID.
+api="${FERENTIN_ENDPOINT:-https://api.ferentin.net}/admin/tenants/$FERENTIN_TENANT_ID/oidc-clients"
+
+curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" "$api/by-client-id/$CLIENT_ID" > client.json
+
+jq '.scopes = ((.scopes // []) + ["skills:r", "skills:rw", "skills:distribute"] | unique)' \
+  client.json > updated.json
+
+curl -fsS -X PUT -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -H "If-Match: W/\"$(jq -r .version client.json)\"" \
+  --data @updated.json "$api/$(jq -r .id client.json)"
+```
+
+If someone changed the account in between, the update is refused with 412. Start again from the first `curl`.
+
+~> Send the whole record back, as above, not only `scopes`. The update replaces the record: leaving out `roleId` removes the account's role, and other fields left out, such as the description, signing keys, workload identity and policy bindings, are cleared too.
+
+!> Do not give `skills:publish` to an account that a pipeline uses. Anyone who can use its credentials could upload a skill as themselves and approve it as the account, which defeats the review by a second person. The scope also allows publishing, unpublishing and archiving skills. Without it, Terraform cannot delete an approved skill: delete that one in the admin console, then remove its resource and apply.
 
 ## Upload and assign a skill
 
@@ -58,7 +94,7 @@ A new `name` in `SKILL.md` is another skill, with its own review. Once the old o
 1. Copy the folder, change `name` in the copy, and add a second `ferentin_managed_skill` for it.
 2. Apply, and have the new skill approved.
 3. Point the assignments' `skill_id` at the new skill and apply. Changing `skill_id` replaces the assignment.
-4. Remove the old resource. Its client needs `skills:publish`; otherwise delete the skill in the admin console and run `terraform state rm`.
+4. Delete the old skill in the admin console, then remove its resource and apply. Do not apply in between: while the resource is still in the configuration, an apply uploads the old skill again. If your client holds `skills:publish`, skip the console step.
 
 ## Go back to an earlier version
 
