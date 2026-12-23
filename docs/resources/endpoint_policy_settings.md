@@ -164,7 +164,7 @@ Omit to keep the current value (the platform's default on a new row).
 Must be `https://` — an `http://` value would downgrade every governed MCP session on the fleet to cleartext, which is strictly worse than the ungoverned status quo it replaces. The platform rejects it; this fails at plan.
 - `quic_block_enabled` (Boolean) Block QUIC / UDP-443 to force TCP fallback where SNI is inspectable. Default `false`.
 - `tenant_id` (String)
-- `unapproved_agent_action` (String) What the agent does about a catalogued AI agent found on a device that is not approved: `report_only` (report it) or `block`. Omit to keep the current value (`report_only` on a new row).
+- `unapproved_agent_action` (String) What the agent does about a catalogued AI agent found on a device that is not approved: `report_only` (report it) or `block` (turn off its local MCP servers). A default of `block` never stops an agent from starting; only a `ferentin_endpoint_agent_approval` with `action = "block"` does, from endpoint agent 1.6.76. Omit to keep the current value (`report_only` on a new row).
 - `unnamed_flow_block_enabled` (Boolean) Drop port-443 flows (TCP and QUIC) to public addresses that have no hostname attribution: the raw-IP / external-DoH / ECH-degraded traffic no host rule can match. Private, CGNAT and link-local ranges are out of scope. Omit to keep the current value.
 
 ~> Turning it on requires the fleet on an agent that implements the control: an older agent refuses the posture section and keeps its last-known-good policy.

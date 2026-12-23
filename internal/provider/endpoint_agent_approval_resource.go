@@ -90,12 +90,21 @@ func (r *EndpointAgentApprovalResource) Schema(_ context.Context, _ resource.Sch
 	resp.Schema = schema.Schema{
 		MarkdownDescription: "Endpoint AI-agent decision — whether a catalogued AI agent (`claude-code`, " +
 			"`codex-cli`, `openclaw`, …) may run on managed devices: `report_only` approves it (it runs and " +
-			"its presence is reported), `block` denies it.\n\n" +
+			"its presence is reported), `block` blocks it.\n\n" +
+			"**What `block` does.** It turns off the agent's local MCP servers on managed Macs: those in " +
+			"its configuration files and any started in its sessions. From endpoint agent 1.6.76, where " +
+			"launch blocking is turned on for your organization, the Mac also refuses the agent's start, by " +
+			"its signature or by a code hash Ferentin collected from its releases, when the agent's catalog " +
+			"entry has detection on and lists either. An agent already running keeps running until its next " +
+			"start. A `block` on a command-line agent also stops the desktop apps that run it, such as " +
+			"Claude Desktop's Claude Code sessions. Only a decision refuses a start: " +
+			"`unapproved_agent_action = \"block\"` turns off MCP servers and never stops an agent " +
+			"from starting.\n\n" +
 			"An agent with no decision falls through to `unapproved_agent_action` on the device's " +
 			"`ferentin_endpoint_policy_settings` posture (`report_only` unless set).\n\n" +
 			"~> **Destroying a decision is not neutral.** The agent falls back to " +
 			"`unapproved_agent_action`, so under a `block` default, destroying a `report_only` decision " +
-			"**denies** the agent. `plan` warns when it would.\n\n" +
+			"**turns off** the agent's local MCP servers. `plan` warns when it would.\n\n" +
 			"A decision with no `device_group_ids` reaches every device and, like other endpoint policy " +
 			"changes, is staged until an operator activates it in the admin console. A decision scoped to " +
 			"device groups reaches those groups on their next policy poll.\n\n" +
@@ -126,7 +135,9 @@ func (r *EndpointAgentApprovalResource) Schema(_ context.Context, _ resource.Sch
 			},
 			"action": schema.StringAttribute{
 				MarkdownDescription: "`report_only` approves the agent: it runs and its presence is reported. " +
-					"`block` denies it.",
+					"`block` turns off its local MCP servers and, from endpoint agent 1.6.76 where launch " +
+					"blocking is turned on, stops it from starting on a Mac. See the resource description " +
+					"for when a start is refused.",
 				Required:   true,
 				Validators: []validator.String{stringvalidator.OneOf("report_only", "block")},
 			},
@@ -238,8 +249,9 @@ func (r *EndpointAgentApprovalResource) ModifyPlan(ctx context.Context, req reso
 			resp.Diagnostics.AddWarning(
 				fmt.Sprintf("Destroying the approval of %q", slug),
 				"Without a decision the agent falls back to `unapproved_agent_action` on the posture of "+
-					"each device's scope. Where that is `block`, this destroy DENIES the agent. To deny it "+
-					"on purpose, set `action = \"block\"` instead, which says so in the configuration.")
+					"each device's scope. Where that is `block`, this destroy TURNS OFF the agent's local MCP "+
+					"servers. To block it on purpose, set `action = \"block\"` instead, which says so in the "+
+					"configuration and, from endpoint agent 1.6.76, can also stop the agent from starting.")
 		}
 		return
 	}
