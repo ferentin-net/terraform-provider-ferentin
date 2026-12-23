@@ -7,6 +7,38 @@ the provider adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Added
+- **Managed skills** (ferentin-net/ferentin-platform#3741): `ferentin_managed_skill`
+  uploads a skill folder and plans a new version when a file in it changes,
+  `ferentin_managed_skill_assignment` sends it to device groups, and
+  `ferentin_managed_skills_settings` turns on the approved-skills-only lock.
+  `ferentin_managed_skills` and `ferentin_managed_skill_versions` list what
+  exists. A version still needs a person's approval in the admin console. The
+  provider's client needs `skills:r`, `skills:rw` and `skills:distribute`, which
+  the built-in `ferentin.iac.*` roles do not hold. New guide and example:
+  Distribute agent skills to managed devices.
+- **Network and sandbox limits for local MCP servers**
+  (ferentin-net/ferentin-platform#3685, ferentin-net/ferentin-platform#3631):
+  `ferentin_mcp_local_server_network` and
+  `ferentin_mcp_local_server_containment`. Destroying either goes back to what
+  the server inherits.
+- **Keyless Vertex AI** (ferentin-net/ferentin-platform#3619):
+  `gcp_workload_identity_id`, `google_project_id` and `google_location` on
+  `ferentin_llm_provider`, and `allowed_llm_provider_types` on
+  `ferentin_gcp_workload_identity`, whose `allowed_provider_ids` may now be
+  empty. A privileged identity change now also names the LLM providers it pauses.
+
+### Fixed
+- `ferentin_llm_provider`: changing `model_constraints` erased every other
+  stored provider option, such as a Bedrock role ARN or a Vertex project.
+  Removing `model_constraints` now removes it instead of failing the apply. An
+  imported provider no longer plans a replacement. A `model_constraints` removed
+  outside Terraform now shows as drift. The documented `auth_type`
+  values are now the ones that work, and `service_account_key` on a Vertex AI
+  provider fails the plan, because the platform never stored the key.
+- Deleting an identity that is still in use says what uses it, instead of
+  suggesting that its name is taken.
+
 ## [0.1.1] - 2026-12-16
 
 ### Fixed

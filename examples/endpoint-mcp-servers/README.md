@@ -13,7 +13,7 @@ guide.
 ```
 examples/endpoint-mcp-servers/
 ├── README.md
-├── main.tf        # MCP policies and routes, approved local servers, the tenant-default posture, two outputs
+├── main.tf        # MCP policies and routes, approved local servers and their limits, the tenant-default posture, two outputs
 └── variables.tf   # gateway URL, steered servers, blocked hosts and packages, posture
 ```
 
@@ -36,7 +36,17 @@ gateway. A route never grants.
 
 Local servers in `approved_local_servers` are approved with
 [`ferentin_mcp_local_server`](../../docs/resources/mcp_local_server.md) and run
-governed. Everything else that is not approved gets the `server_approval`
+governed. An entry can also limit the server:
+
+| Attribute | Resource | Limits |
+| --- | --- | --- |
+| `network` | [`ferentin_mcp_local_server_network`](../../docs/resources/mcp_local_server_network.md) | the hosts it may connect to |
+| `containment` | [`ferentin_mcp_local_server_containment`](../../docs/resources/mcp_local_server_containment.md) | the files it may use, in a sandbox |
+
+Both default to `report`, which refuses nothing and records what `enforce`
+would refuse. Macs on endpoint agent 1.6.66 or later apply them.
+
+Everything else that is not approved gets the `server_approval`
 scope default (`report_only` by default), set on `ferentin_mcp_scope_defaults`.
 
 ## Running it
@@ -83,4 +93,4 @@ approval routing** (`tool_vetting_approval_config`) first.
 ## Required scopes
 
 `policy:rw` for the MCP policies (they name device targets), the routes and
-the posture, and `mcp:servers:rw` for the local server approvals.
+the posture, and `mcp:servers:rw` for the local servers and their limits.

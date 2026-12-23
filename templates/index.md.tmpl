@@ -18,6 +18,7 @@ Start here for managed endpoints. Each guide walks through a working configurati
 - [Block risky tool calls from coding agents](guides/endpoint-tool-calls.md): count, then deny, the commands and tools agents should never run, one device group at a time.
 - [Keep PII and card data out of coding agents](guides/endpoint-data-protection.md): find SSNs, government IDs and card numbers in coding agents' prompts, tool calls and tool output on managed devices, log them first, then block them.
 - [Connect Google Drive without a key](guides/google-drive-keyless.md): add Google Drive from the catalog for AI agents that run as service accounts, with a keyless Google identity in place of a service account key.
+- [Distribute agent skills to managed devices](guides/managed-skills.md): keep skills in a repository, have a person approve each version, and install them into Claude Code and Codex.
 - [Data Access Controls](guides/data-access-controls.md): confine AI agents to the customer folders, channels, records and pages they work on, inside Google Drive, Slack, Salesforce and Notion.
 - [Bring an existing endpoint policy under Terraform](guides/endpoint-adopt-existing.md): import what was configured in the admin console, with a first apply that changes nothing.
 
@@ -50,11 +51,16 @@ Lookups: [`ferentin_llm_provider`](data-sources/llm_provider.md), [`ferentin_mcp
 | [`ferentin_mcp_route`](resources/mcp_route.md) | Send an MCP server a device starts through Ferentin: the gateway, or the `ferentin-mcp` wrap |
 | [`ferentin_endpoint_agent_approval`](resources/endpoint_agent_approval.md) | Approve or deny one catalogued AI agent |
 | [`ferentin_mcp_local_server`](resources/mcp_local_server.md) | Approve or block a local (stdio) MCP server, so devices run it governed |
+| [`ferentin_mcp_local_server_network`](resources/mcp_local_server_network.md) | The hosts a local MCP server may reach |
+| [`ferentin_mcp_local_server_containment`](resources/mcp_local_server_containment.md) | The sandbox a local MCP server runs in: the files and services it may use |
+| [`ferentin_managed_skill`](resources/managed_skill.md) | An agent skill your organization distributes, uploaded from a folder |
+| [`ferentin_managed_skill_assignment`](resources/managed_skill_assignment.md) | Which device groups and agents get a managed skill |
+| [`ferentin_managed_skills_settings`](resources/managed_skills_settings.md) | Whether devices may use only managed skills |
 | [`ferentin_endpoint_policy_settings`](resources/endpoint_policy_settings.md) | Posture: what happens when no rule matches, per tenant or device group |
 | [`ferentin_endpoint_sandbox`](resources/endpoint_sandbox.md) | The agent sandbox: what AI tools' commands may write, must not touch and may reach |
 | [`ferentin_mcp_scope_defaults`](resources/mcp_scope_defaults.md) | What a local MCP server or tool meets when no MCP policy applies, per tenant or device group |
 
-Lists, for finding and importing what exists: [`ferentin_device_groups`](data-sources/device_groups.md), [`ferentin_endpoint_destination_rules`](data-sources/endpoint_destination_rules.md), [`ferentin_endpoint_mcp_rules`](data-sources/endpoint_mcp_rules.md), [`ferentin_endpoint_agent_approvals`](data-sources/endpoint_agent_approvals.md), [`ferentin_mcp_local_servers`](data-sources/mcp_local_servers.md), [`ferentin_endpoint_policy_settings_scopes`](data-sources/endpoint_policy_settings_scopes.md), [`ferentin_mcp_policies`](data-sources/mcp_policies.md), [`ferentin_mcp_routes`](data-sources/mcp_routes.md) and [`ferentin_mcp_scope_defaults_scopes`](data-sources/mcp_scope_defaults_scopes.md).
+Lists, for finding and importing what exists: [`ferentin_device_groups`](data-sources/device_groups.md), [`ferentin_endpoint_destination_rules`](data-sources/endpoint_destination_rules.md), [`ferentin_endpoint_mcp_rules`](data-sources/endpoint_mcp_rules.md), [`ferentin_endpoint_agent_approvals`](data-sources/endpoint_agent_approvals.md), [`ferentin_mcp_local_servers`](data-sources/mcp_local_servers.md), [`ferentin_managed_skills`](data-sources/managed_skills.md), [`ferentin_endpoint_policy_settings_scopes`](data-sources/endpoint_policy_settings_scopes.md), [`ferentin_mcp_policies`](data-sources/mcp_policies.md), [`ferentin_mcp_routes`](data-sources/mcp_routes.md) and [`ferentin_mcp_scope_defaults_scopes`](data-sources/mcp_scope_defaults_scopes.md). [`ferentin_managed_skill_versions`](data-sources/managed_skill_versions.md) lists one skill's versions, to pin an approved one.
 
 ### Identity
 
@@ -63,9 +69,9 @@ Lists, for finding and importing what exists: [`ferentin_device_groups`](data-so
 | [`ferentin_ai_agent`](resources/ai_agent.md) | An AI agent's OIDC client |
 | [`ferentin_workload_identity_provider`](resources/workload_identity_provider.md) | Trust for workload identity tokens from a cloud or CI provider |
 | [`ferentin_workload_oauth_client`](resources/workload_oauth_client.md) | An outbound OAuth client for federated upstream MCP auth |
-| [`ferentin_gcp_workload_identity`](resources/gcp_workload_identity.md) | A keyless Google identity that Google-hosted MCP servers mint tokens through |
+| [`ferentin_gcp_workload_identity`](resources/gcp_workload_identity.md) | A keyless Google identity that Google-hosted MCP servers and Vertex AI providers mint tokens through |
 
-Probes: [`ferentin_workload_identity_provider_test`](data-sources/workload_identity_provider_test.md) and [`ferentin_workload_oauth_client_test`](data-sources/workload_oauth_client_test.md) check a trust configuration or OAuth client against its identity provider on every plan. [`ferentin_gcp_workload_identity_test`](data-sources/gcp_workload_identity_test.md) and [`ferentin_mcp_server_google_wif_test`](data-sources/mcp_server_google_wif_test.md) run a keyless Google identity's token chain, for the identity or for one server; a pass resumes the servers a change paused.
+Probes: [`ferentin_workload_identity_provider_test`](data-sources/workload_identity_provider_test.md) and [`ferentin_workload_oauth_client_test`](data-sources/workload_oauth_client_test.md) check a trust configuration or OAuth client against its identity provider on every plan. [`ferentin_gcp_workload_identity_test`](data-sources/gcp_workload_identity_test.md) and [`ferentin_mcp_server_google_wif_test`](data-sources/mcp_server_google_wif_test.md) run a keyless Google identity's token chain, for the identity or for one server; a pass resumes the servers and LLM providers a change paused.
 
 ### Telemetry
 

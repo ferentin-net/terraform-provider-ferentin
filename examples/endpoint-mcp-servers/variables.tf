@@ -96,12 +96,27 @@ variable "approved_local_servers" {
     # `*` matches exactly one argument. Shipped verbatim to every device: put
     # `*` where anything private would go.
     argv_template = list(string)
+    # Hosts it may connect to. Start with mode "report", then "enforce".
+    network = optional(object({
+      mode  = optional(string, "report")
+      hosts = list(string)
+    }))
+    # Files it may use, as absolute or ~/ paths. Leave it out for a server that
+    # sandboxes its own child processes: it cannot run inside another sandbox.
+    containment = optional(object({
+      mode  = optional(string, "report")
+      read  = optional(list(string))
+      write = optional(list(string))
+    }))
   }))
-  description = "Local (stdio) MCP servers approved tenant-wide, keyed by a short name."
+  description = "Local (stdio) MCP servers approved tenant-wide, keyed by a short name, with optional limits on their network and files."
   default = {
     okta = {
       display_name  = "Okta MCP"
       argv_template = ["uv", "run", "--directory", "*", "okta-mcp-server"]
+      network = {
+        hosts = ["acme.okta.com", "*.oktacdn.com"]
+      }
     }
   }
 }

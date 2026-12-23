@@ -1,8 +1,10 @@
 package provider
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 
@@ -16,7 +18,8 @@ import (
 //   - ErrPreconditionFailed (412) → "stale state, run terraform refresh"
 //   - ErrUnauthorized   (401)     → "auth expired / wrong credentials"
 //   - ErrForbidden      (403)     → "principal lacks scope for op"
-//   - ErrConflict       (409)     → "name/slug already taken; pick another"
+//   - ErrConflict       (409)     → "still used by …" when the platform names
+//     the consumers, else "name/slug already taken; pick another"
 //   - ErrRateLimited    (429+retry-exhaust) → which budget refused it, and
 //     whether -parallelism=1 can help (see rateLimitedDetail)
 //   - ErrServer         (5xx)     → "transient or platform incident"
@@ -57,9 +60,17 @@ func addSDKError(diags *diag.Diagnostics, op string, err error) {
 				"* OTEL sinks and policies — `otel:rw`\n"+
 				"* AI agents — `clients:agent:rw`\n"+
 				"* workload OAuth clients and identity providers — `idps:rw`\n"+
-				"* device groups — `devices:groups:rw` or `devices:rw`\n\n"+
+				"* device groups — `devices:groups:rw` or `devices:rw`\n"+
+				"* managed skills — `skills:rw` to upload, `skills:distribute` to assign\n\n"+
 				"Read operations take the matching `:r`. Check the role bound to this service "+
 				"account, not the token's audience.\n\nDetails: "+err.Error(),
+		)
+	case errors.Is(err, adminapi.ErrConflict) && strings.Contains(err.Error(), identityInUseCode):
+		diags.AddError(
+			fmt.Sprintf("%s — still in use", op),
+			"Delete what uses it, or move it to another identity, first."+identityConsumers(err)+
+				"\n\nFor resources Terraform manages, refer to this resource's attribute instead of a copied "+
+				"id, so that Terraform deletes them in order.",
 		)
 	case errors.Is(err, adminapi.ErrConflict):
 		diags.AddError(
@@ -109,4 +120,34 @@ func rateLimitedDetail(err error) string {
 	return fmt.Sprintf("%s was exceeded and the transport's retries did not clear it. Re-run "+
 		"`terraform apply -parallelism=1` to serialize requests, or wait a minute and retry.%s"+
 		"\n\nDetails: %s", bucket, wait, err.Error())
+}
+
+// identityInUseCode is the platform's 409 code for deleting a workload
+// identity, identity provider or workload OAuth client something references.
+const identityInUseCode = "identity_in_use"
+
+// identityConsumers lists what the 409 names. The platform names only the
+// consumers the caller may read and counts them all, so the rest are counted.
+func identityConsumers(err error) string {
+	var he *adminapi.HTTPError
+	var body struct {
+		Total     int `json:"total"`
+		Consumers []struct {
+			Type string `json:"type"`
+			Name string `json:"name"`
+			ID   string `json:"id"`
+		} `json:"consumers"`
+	}
+	if !errors.As(err, &he) || json.Unmarshal([]byte(he.Body), &body) != nil || body.Total == 0 {
+		return "\n\nDetails: " + err.Error()
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "\n\nUsed by %d:", body.Total)
+	for _, c := range body.Consumers {
+		fmt.Fprintf(&b, "\n  - %s %q (%s)", strings.ReplaceAll(c.Type, "_", " "), c.Name, c.ID)
+	}
+	if hidden := body.Total - len(body.Consumers); hidden > 0 {
+		fmt.Fprintf(&b, "\n  - %d more that this client may not read", hidden)
+	}
+	return b.String()
 }

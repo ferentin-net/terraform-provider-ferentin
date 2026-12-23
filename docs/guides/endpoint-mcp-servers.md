@@ -20,13 +20,15 @@ One MCP policy model covers remote and local servers. On the device, a policy se
 | `ferentin_mcp_policy` | `deny` | remote host `mcp.unvetted.example`, local package `npm:@example/unvetted-mcp` | the remote server is blocked; the local entry becomes a refusal that explains the block |
 | `ferentin_mcp_policy` + `ferentin_mcp_route` | `allow`, routed | remote host `api.githubcopilot.com` | the developer's entry is rewritten to the tenant's gateway route for the server |
 | `ferentin_mcp_local_server` | approved | `uv run --directory * okta-mcp-server` | the entry is wrapped in `ferentin-mcp` and runs governed |
+| `ferentin_mcp_local_server_network` | `report` | the same Okta server | connections to hosts outside its list are recorded, and dropped once you choose `enforce` |
 | `ferentin_mcp_scope_defaults` | `server_approval` | any other MCP server config that is not approved | `report_only`, until you choose `quarantine` or `block` |
 
 ## Before you start
 
 - Devices enrolled and running the Ferentin endpoint agent **1.5.8 or later**. The agent package installs `ferentin-mcp`, and every local entry the agent rewrites runs it. Earlier agents wrapped local entries in the Ferentin CLI's `ferentin mcp local` instead, so a Mac on one of them without the CLI gets entries that cannot start. On upgrade, the agent rewrites those entries to `ferentin-mcp`.
 - For each remote server you steer: an **enabled MCP server in the tenant**, from [`ferentin_mcp_server`](../resources/mcp_server.md), [`ferentin_mcp_server_from_card`](../resources/mcp_server_from_card.md) or the admin console, and an [`ferentin_mcp_policy`](../resources/mcp_policy.md) that grants it to the people who use it. You need its `slug`.
-- A provider configured for the tenant, with the `policy:rw` scope. An MCP policy that names device targets needs `policy:rw`, not only `mcp:policies:rw`. See the [provider overview](../index.md).
+- To limit what an approved local server reaches (step 4): Macs on agent **1.6.66 or later**. Other devices do not apply these limits.
+- A provider configured for the tenant, with the `policy:rw` scope, and `mcp:servers:rw` for local servers. An MCP policy that names device targets needs `policy:rw`, not only `mcp:policies:rw`. See the [provider overview](../index.md).
 
 ## What the agent does with each entry
 
@@ -110,7 +112,7 @@ resource "ferentin_mcp_local_server" "okta" {
 }
 ```
 
-[`ferentin_mcp_local_server`](../resources/mcp_local_server.md) approves a local server tenant-wide. `argv_template` is the command line the approval covers, as the client's config spells it; `*` matches exactly one argument, so this one approves `okta-mcp-server` from any checkout directory. A `*` may stand for an argument after the package or program, or for a `--directory`, `--project`, `-w` or `--tag` value; the platform refuses one a device would fill with a program or package nobody wrote down, such as `npx -y *`. For a packaged server in the local MCP catalog, set `catalog_slug` instead, and the approval is keyed on the entry's packages. Its tools still start unvetted: `tool_vetting_risk_policy` (step 5) decides what developers get from them.
+[`ferentin_mcp_local_server`](../resources/mcp_local_server.md) approves a local server tenant-wide. `argv_template` is the command line the approval covers, as the client's config spells it; `*` matches exactly one argument, so this one approves `okta-mcp-server` from any checkout directory. A `*` may stand for an argument after the package or program, or for a `--directory`, `--project`, `-w` or `--tag` value; the platform refuses one a device would fill with a program or package nobody wrote down, such as `npx -y *`. For a packaged server in the local MCP catalog, set `catalog_slug` instead, and the approval is keyed on the entry's packages. Its tools still start unvetted: `tool_vetting_risk_policy` (step 6) decides what developers get from them.
 
 ~> The template ships **verbatim** in the signed policy bundle to every managed device, so never put a credential or anything private in it. A device compares a template with the command line after replacing credentials with `[redacted]`, and the platform refuses that marker in a template; approve a server that takes a credential on its command line by `catalog_slug` instead.
 
@@ -126,7 +128,32 @@ To let a local server run, prefer **approving** it to writing an `allow` policy:
 
 ~> `local_mcp_block_enabled = true` on a posture row turns off every local MCP server in that scope, approved ones included, and MCP policy allows on local targets stop having any effect. Remote servers are unaffected.
 
-## 4. Decide what happens to everything else
+## 4. Limit what an approved local server can reach
+
+An approved server still runs as the developer, with the developer's files and network. Two resources narrow that for one server:
+
+```terraform
+resource "ferentin_mcp_local_server_network" "okta" {
+  server_id = ferentin_mcp_local_server.okta.server_id
+  mode      = "report"
+  hosts     = ["acme.okta.com", "*.oktacdn.com"]
+}
+
+resource "ferentin_mcp_local_server_containment" "okta" {
+  server_id = ferentin_mcp_local_server.okta.server_id
+  mode      = "report"
+  read      = ["~/src/okta-mcp-server"]
+}
+```
+
+- [`ferentin_mcp_local_server_network`](../resources/mcp_local_server_network.md) lists the hosts the server, and every process it starts, may connect to.
+- [`ferentin_mcp_local_server_containment`](../resources/mcp_local_server_containment.md) runs the server in a sandbox. In the home folder it reads only its working folder and what `read` and `write` name, and it can change only what `write` names and a cache of its own.
+
+Start both at `report`: the server runs as before, and the platform records what would have been refused. Use the server for its normal work, add what is missing, then set `enforce`. A server that sandboxes its own child processes cannot run contained, because macOS refuses a sandbox inside a sandbox, so give it a network limit only.
+
+Without these resources, a server takes the setting of a related approved server, then its catalog entry's default. Destroying one goes back to that; `mode = "off"` overrides it.
+
+## 5. Decide what happens to everything else
 
 ```terraform
 resource "ferentin_mcp_scope_defaults" "default" {
@@ -152,7 +179,7 @@ Start at `report_only` and read what the fleet reports before moving to `quarant
 
 A server inside a desktop app (Keynote, Pages and Numbers serve MCP on `http://127.0.0.1:<port>/mcp`) is a URL entry, not a command line, so nothing governs it until `local_mcp_via_shim = "on"` on `ferentin_mcp_scope_defaults`. Devices then wrap each machine-local HTTP entry in `ferentin-mcp --url`, and the server behind the port goes through admission. Turn it on with `local_mcp_via_shim_mode = "report_only"` first: the platform refuses `enforce` until the scope has run report-only, and while its 30-day record shows sessions the shim could not identify (such as a server behind a Docker port) unless `local_mcp_via_shim_acknowledge_readiness = true`.
 
-## 5. Unvetted local tools
+## 6. Unvetted local tools
 
 Approving a local server does not approve its tools. Each tool stays unvetted until an admin approves or denies it, and `tool_vetting_risk_policy` on `ferentin_mcp_scope_defaults` decides what developers get meanwhile, by the risk rating Ferentin gives each tool from its schema:
 
@@ -174,7 +201,7 @@ Each tier is `allow`, `ask_once`, `ask_every_call` or `deny`. A vetting decision
 
 A device group can set its own; one that sets none follows the tenant default's. An `ask_once` or `ask_every_call` tier needs approval routing first, set with `tool_vetting_approval_config` (on a device group, the tenant default's counts); without it the platform rejects the write. `tool_vetting_mode = "report_only"` rehearses the policy: every unvetted tool runs and the platform records what the policy would have answered.
 
-## 6. Apply, then activate
+## 7. Apply, then activate
 
 ```sh
 terraform init
@@ -228,8 +255,8 @@ terraform {
 
 provider "ferentin" {
   # endpoint + tenant_id auto-default. See the root README for auth options.
-  # Needs `policy:rw`: for MCP policies that name device targets, the routes
-  # and the posture.
+  # Needs `policy:rw`, for MCP policies that name device targets, the routes
+  # and the posture, and `mcp:servers:rw`, for the local servers.
   profile = var.profile
 }
 
@@ -296,6 +323,27 @@ resource "ferentin_mcp_local_server" "approved" {
 
   display_name  = each.value.display_name
   argv_template = each.value.argv_template
+}
+
+# The hosts an approved local server may connect to. "report" drops nothing and
+# records what "enforce" would drop. Destroying a limit goes back to what the
+# server inherits from a related server or its catalog entry.
+resource "ferentin_mcp_local_server_network" "approved" {
+  for_each = { for k, s in var.approved_local_servers : k => s.network if s.network != null }
+
+  server_id = ferentin_mcp_local_server.approved[each.key].server_id
+  mode      = each.value.mode
+  hosts     = each.value.hosts
+}
+
+# The files an approved local server may use, enforced by a sandbox.
+resource "ferentin_mcp_local_server_containment" "approved" {
+  for_each = { for k, s in var.approved_local_servers : k => s.containment if s.containment != null }
+
+  server_id = ferentin_mcp_local_server.approved[each.key].server_id
+  mode      = each.value.mode
+  read      = each.value.read
+  write     = each.value.write
 }
 
 # The tenant-default posture row, which every device resolves through. Only one
