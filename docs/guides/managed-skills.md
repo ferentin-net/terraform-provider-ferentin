@@ -16,8 +16,11 @@ Keep your organization's agent skills in a repository and let Terraform upload e
 | Choose who gets it | Terraform | [`ferentin_managed_skill_assignment`](../resources/managed_skill_assignment.md) |
 | Allow only managed skills (optional) | Terraform | [`ferentin_managed_skills_settings`](../resources/managed_skills_settings.md) |
 
+The configuration is the [`managed-skills`](https://github.com/ferentin-net/terraform-provider-ferentin/tree/main/examples/managed-skills) example, which uploads every folder under `skills/` and assigns each one to device groups.
+
 ## Before you start
 
+- Devices enrolled and running the Ferentin endpoint agent **1.6.73 or later** on macOS or Linux.
 - The tenant has the skills feature on.
 - The provider signs in as a principal that holds `skills:r`, `skills:rw` and `skills:distribute`. A tenant administrator does. The built-in `ferentin.iac.*` roles do not, so a service account with only those roles is refused with 403. Whoever uploads a version cannot approve it, so have someone else review. Deleting a skill that is published or has an approved version also needs `skills:publish`. Without it, `terraform destroy` removes the assignments and then fails on the skill.
 - Each skill is a folder with a `SKILL.md` at its top level, whose frontmatter has a `name` in lower-case words joined by hyphens.
@@ -79,4 +82,71 @@ If the files match the newest version, nothing is uploaded. Terraform refuses to
 
 ## Allow only managed skills
 
-`approved_only = true` asks every device in the tenant to lock the agents that support it to managed skills, so people lose the ones they installed themselves. Assign the skills they need first. Destroying the resource leaves the lock on; apply `approved_only = false` to turn it off.
+`approved_only = true` asks every device in the tenant to lock the agents that support it to managed skills, so people lose the ones they installed themselves. Devices apply the lock on macOS only. Assign the skills they need first. Destroying the resource leaves the lock on; apply `approved_only = false` to turn it off.
+
+## The complete configuration
+
+```terraform
+# Distribute agent skills to managed devices: upload every skill folder under
+# skills/, and send each one to the device groups that should have it.
+#
+# `terraform apply` uploads a new version as a DRAFT. It reaches devices only
+# after a person other than the uploader approves it in the admin console, which
+# Terraform cannot do for you. No second apply is needed after the approval.
+
+terraform {
+  required_version = ">= 1.11.1"
+
+  required_providers {
+    ferentin = {
+      source  = "ferentin-net/ferentin"
+      version = "~> 0.1"
+    }
+  }
+}
+
+provider "ferentin" {
+  # endpoint + tenant_id auto-default. See the root README for auth options.
+  # Needs `skills:r`, `skills:rw` and `skills:distribute`, which the built-in
+  # ferentin.iac.* roles do not hold, and `devices:groups:rw`.
+  profile = var.profile
+}
+
+resource "ferentin_device_group" "team" {
+  for_each = toset(flatten([for s in var.skills : s.device_groups]))
+
+  name = each.value
+}
+
+# One skill per folder. Editing any file in a folder plans its next version,
+# and `files` in the plan lists everything that would be uploaded.
+resource "ferentin_managed_skill" "this" {
+  for_each = var.skills
+
+  source_dir = "${path.module}/skills/${each.key}"
+}
+
+# With no version_id, the assignment follows the latest approved version, so
+# approving a version is what rolls it out.
+resource "ferentin_managed_skill_assignment" "this" {
+  for_each = var.skills
+
+  skill_id         = ferentin_managed_skill.this[each.key].skill_id
+  agents           = each.value.agents
+  device_group_ids = [for g in each.value.device_groups : ferentin_device_group.team[g].group_id]
+}
+
+output "waiting_for_review" {
+  description = "Skills whose uploaded version still needs approval in the admin console."
+  value = {
+    for k, s in ferentin_managed_skill.this : k => "version ${s.version_number}" if s.status == "draft"
+  }
+}
+
+output "on_devices" {
+  description = "The version number each skill's devices are sent now. Null until a version is approved."
+  value       = { for k, a in ferentin_managed_skill_assignment.this : k => a.resolved_version_number }
+}
+```
+
+The variables, which say who gets each skill, are in the example's [`variables.tf`](https://github.com/ferentin-net/terraform-provider-ferentin/blob/main/examples/managed-skills/variables.tf).

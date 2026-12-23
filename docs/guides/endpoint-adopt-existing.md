@@ -62,6 +62,9 @@ Every list item also carries `import_id`, so you can write the blocks by hand in
 | `ferentin_endpoint_policy_settings`, group override | `<tenant_id>/<device_group_id>` |
 | [`ferentin_endpoint_agent_approval`](../resources/endpoint_agent_approval.md) | `<tenant_id>/<catalog_slug>` |
 | [`ferentin_mcp_local_server`](../resources/mcp_local_server.md) | `<tenant_id>/<server_id>` |
+| [`ferentin_mcp_local_server_network`](../resources/mcp_local_server_network.md) and [`ferentin_mcp_local_server_containment`](../resources/mcp_local_server_containment.md) | `<tenant_id>/<server_id>`, the server's own |
+
+The example does not print blocks for a local server's network and containment settings, because no list returns them. Check each approved server in the console and write those blocks by hand. For agent skills, see [Distribute agent skills to managed devices](../guides/managed-skills.md).
 
 MCP scope defaults carry no provenance of their own, because they live on the posture row, so the example adopts a scope's defaults together with its posture row. MCP policies include `report_only` ones and the `<name> · local` rehearsal siblings the platform split off; adopt a sibling, or merge it back in the console first. An endpoint MCP rule that allows, blocks or steers an MCP server cannot be imported into `ferentin_endpoint_mcp_rule`, which authors tool call rules only; write it as an MCP policy with `targets` or an MCP route, then delete the rule.
 

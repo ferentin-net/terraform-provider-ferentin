@@ -39,7 +39,7 @@ resource "ferentin_llm_provider" "openai_gpt55_only" {
   display_name  = "OpenAI (GPT-5.5 only)"
 
   api_key   = var.openai_api_key
-  auth_type = "API_KEY"
+  auth_type = "api_key"
 
   enabled  = true
   priority = 100
