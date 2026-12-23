@@ -92,8 +92,8 @@ func (r *EndpointAgentApprovalResource) Schema(_ context.Context, _ resource.Sch
 			"`codex-cli`, `openclaw`, …) may run on managed devices: `report_only` approves it (it runs and " +
 			"its presence is reported), `block` blocks it.\n\n" +
 			"**What `block` does.** It turns off the agent's local MCP servers on managed Macs: those in " +
-			"its configuration files and any started in its sessions. From endpoint agent 1.6.76 the Mac " +
-			"also refuses the agent's start, by " +
+			"its configuration files and any started in its sessions. From endpoint agent 1.6.76, where " +
+			"launch blocking is turned on for your organization, the Mac also refuses the agent's start, by " +
 			"its signature or by a code hash Ferentin collected from its releases, when the agent's catalog " +
 			"entry has detection on and lists either. An agent already running keeps running until its next " +
 			"start. A `block` on a command-line agent also stops the desktop apps that run it, such as " +
@@ -135,8 +135,8 @@ func (r *EndpointAgentApprovalResource) Schema(_ context.Context, _ resource.Sch
 			},
 			"action": schema.StringAttribute{
 				MarkdownDescription: "`report_only` approves the agent: it runs and its presence is reported. " +
-					"`block` turns off its local MCP servers and, from endpoint agent 1.6.76, stops it from " +
-					"starting on a Mac. See the resource description " +
+					"`block` turns off its local MCP servers and, from endpoint agent 1.6.76 where launch " +
+					"blocking is turned on, stops it from starting on a Mac. See the resource description " +
 					"for when a start is refused.",
 				Required:   true,
 				Validators: []validator.String{stringvalidator.OneOf("report_only", "block")},

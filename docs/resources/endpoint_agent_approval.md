@@ -4,7 +4,7 @@ page_title: "ferentin_endpoint_agent_approval Resource - Ferentin"
 subcategory: ""
 description: |-
   Endpoint AI-agent decision — whether a catalogued AI agent (claude-code, codex-cli, openclaw, …) may run on managed devices: report_only approves it (it runs and its presence is reported), block blocks it.
-  What block does. It turns off the agent's local MCP servers on managed Macs: those in its configuration files and any started in its sessions. From endpoint agent 1.6.76 the Mac also refuses the agent's start, by its signature or by a code hash Ferentin collected from its releases, when the agent's catalog entry has detection on and lists either. An agent already running keeps running until its next start. A block on a command-line agent also stops the desktop apps that run it, such as Claude Desktop's Claude Code sessions. Only a decision refuses a start: unapproved_agent_action = "block" turns off MCP servers and never stops an agent from starting.
+  What block does. It turns off the agent's local MCP servers on managed Macs: those in its configuration files and any started in its sessions. From endpoint agent 1.6.76, where launch blocking is turned on for your organization, the Mac also refuses the agent's start, by its signature or by a code hash Ferentin collected from its releases, when the agent's catalog entry has detection on and lists either. An agent already running keeps running until its next start. A block on a command-line agent also stops the desktop apps that run it, such as Claude Desktop's Claude Code sessions. Only a decision refuses a start: unapproved_agent_action = "block" turns off MCP servers and never stops an agent from starting.
   An agent with no decision falls through to unapproved_agent_action on the device's ferentin_endpoint_policy_settings posture (report_only unless set).
   ~> Destroying a decision is not neutral. The agent falls back to unapproved_agent_action, so under a block default, destroying a report_only decision turns off the agent's local MCP servers. plan warns when it would.
   A decision with no device_group_ids reaches every device and, like other endpoint policy changes, is staged until an operator activates it in the admin console. A decision scoped to device groups reaches those groups on their next policy poll.
@@ -18,7 +18,7 @@ description: |-
 
 Endpoint AI-agent decision — whether a catalogued AI agent (`claude-code`, `codex-cli`, `openclaw`, …) may run on managed devices: `report_only` approves it (it runs and its presence is reported), `block` blocks it.
 
-**What `block` does.** It turns off the agent's local MCP servers on managed Macs: those in its configuration files and any started in its sessions. From endpoint agent 1.6.76 the Mac also refuses the agent's start, by its signature or by a code hash Ferentin collected from its releases, when the agent's catalog entry has detection on and lists either. An agent already running keeps running until its next start. A `block` on a command-line agent also stops the desktop apps that run it, such as Claude Desktop's Claude Code sessions. Only a decision refuses a start: `unapproved_agent_action = "block"` turns off MCP servers and never stops an agent from starting.
+**What `block` does.** It turns off the agent's local MCP servers on managed Macs: those in its configuration files and any started in its sessions. From endpoint agent 1.6.76, where launch blocking is turned on for your organization, the Mac also refuses the agent's start, by its signature or by a code hash Ferentin collected from its releases, when the agent's catalog entry has detection on and lists either. An agent already running keeps running until its next start. A `block` on a command-line agent also stops the desktop apps that run it, such as Claude Desktop's Claude Code sessions. Only a decision refuses a start: `unapproved_agent_action = "block"` turns off MCP servers and never stops an agent from starting.
 
 An agent with no decision falls through to `unapproved_agent_action` on the device's `ferentin_endpoint_policy_settings` posture (`report_only` unless set).
 
@@ -70,7 +70,7 @@ resource "ferentin_endpoint_agent_approval" "openclaw_contractors" {
 
 ### Required
 
-- `action` (String) `report_only` approves the agent: it runs and its presence is reported. `block` turns off its local MCP servers and, from endpoint agent 1.6.76, stops it from starting on a Mac. See the resource description for when a start is refused.
+- `action` (String) `report_only` approves the agent: it runs and its presence is reported. `block` turns off its local MCP servers and, from endpoint agent 1.6.76 where launch blocking is turned on, stops it from starting on a Mac. See the resource description for when a start is refused.
 - `catalog_slug` (String) The agent's slug in the platform's AI-agent detection catalog, e.g. `claude-code`, `codex-cli`, `openclaw`. The platform refuses a slug that is not a detection-enabled catalog entry. Changing it replaces the decision.
 
 ### Optional
