@@ -493,7 +493,7 @@ func (r *ManagedSkillResource) Delete(ctx context.Context, req resource.DeleteRe
 		resp.Diagnostics.AddError("Failed to delete managed skill — insufficient permissions",
 			"Deleting a skill needs `skills:rw`, and also `skills:publish` once it is published or has an "+
 				"approved version. "+
-				"Delete it in the admin console, or drop it from state with `terraform state rm`.\n\nDetails: "+
+				"Delete it in the admin console, then run this again.\n\nDetails: "+
 				err.Error())
 	default:
 		addSDKError(&resp.Diagnostics, "Failed to delete managed skill", err)

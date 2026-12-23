@@ -354,6 +354,48 @@ resource "ferentin_managed_skill_assignment" "a" {
 	}
 }
 
+// Without skills:publish the guide's way out is to delete the skill in the
+// admin console and then apply without its resource.
+func TestManagedSkill_DeletedInConsole(t *testing.T) {
+	fake := &fakeSkills{}
+	block := hermeticProvider(t, fake)
+	dir := writeSkill(t, map[string]string{"SKILL.md": testSkillMd})
+	cfg := block + fmt.Sprintf("resource \"ferentin_managed_skill\" \"s\" {\n  source_dir = %q\n}\n", dir)
+	locked := func(f func()) func() {
+		return func() {
+			fake.mu.Lock()
+			defer fake.mu.Unlock()
+			f()
+		}
+	}
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{Config: cfg},
+			{ // Without skills:publish an approved skill cannot be deleted here.
+				PreConfig:   locked(func() { fake.versions[0]["status"] = "approved" }),
+				Config:      block,
+				ExpectError: regexp.MustCompile(`Delete it in the admin console`),
+			},
+			{ // Deleted there, it leaves the state with no state command.
+				PreConfig: locked(func() { fake.name, fake.versions, fake.writes = "", nil, nil }),
+				Config:    block,
+				Check: func(s *terraform.State) error {
+					if n := len(s.RootModule().Resources); n != 0 {
+						return fmt.Errorf("%d resources left in state", n)
+					}
+					return fake.check(func() error {
+						if len(fake.writes) != 0 {
+							return fmt.Errorf("wrote %v", fake.writes)
+						}
+						return nil
+					})(s)
+				},
+			},
+		},
+	})
+}
+
 // An upload under an existing name would quietly add a version to a skill
 // someone else made. Importing it is the way in, and uploads nothing when the
 // files are the same.

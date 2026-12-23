@@ -59,7 +59,7 @@ If someone changed the account in between, the update is refused with 412. Start
 
 ~> Send the whole record back, as above, not only `scopes`. The update replaces the record: leaving out `roleId` removes the account's role, and other fields left out, such as the description, signing keys, workload identity and policy bindings, are cleared too.
 
-!> Do not give `skills:publish` to an account that a pipeline uses. Anyone who can use its credentials could upload a skill as themselves and approve it as the account, which defeats the review by a second person. The scope also allows publishing, unpublishing and archiving skills. Without it, Terraform cannot delete an approved skill: delete that one in the admin console, then run `terraform state rm`.
+!> Do not give `skills:publish` to an account that a pipeline uses. Anyone who can use its credentials could upload a skill as themselves and approve it as the account, which defeats the review by a second person. The scope also allows publishing, unpublishing and archiving skills. Without it, Terraform cannot delete an approved skill: delete that one in the admin console, then remove its resource and apply.
 
 ## Upload and assign a skill
 
@@ -94,7 +94,7 @@ A new `name` in `SKILL.md` is another skill, with its own review. Once the old o
 1. Copy the folder, change `name` in the copy, and add a second `ferentin_managed_skill` for it.
 2. Apply, and have the new skill approved.
 3. Point the assignments' `skill_id` at the new skill and apply. Changing `skill_id` replaces the assignment.
-4. Delete the old skill in the admin console, run `terraform state rm` for it, and remove its resource. If your client holds `skills:publish`, removing the resource and applying is enough.
+4. Delete the old skill in the admin console, then remove its resource and apply. Do not apply in between: while the resource is still in the configuration, an apply uploads the old skill again. If your client holds `skills:publish`, skip the console step.
 
 ## Go back to an earlier version
 
