@@ -5,7 +5,7 @@ subcategory: ""
 description: |-
   List a managed skill's versions, newest first, to pin an approved one on ferentin_managed_skill_assignment or to see what is waiting for review.
   Needs skills:r.
-  ~> The platform's built-in ferentin.iac.* roles do not hold the skills:* scopes, so a service account that has only those roles is refused with 403. A tenant administrator holds them, and can add them to a service account ../guides/managed-skills.md. The tenant must also have the skills feature on.
+  ~> The platform's built-in ferentin.iac.* roles do not hold the skills:* scopes, so a service account that has only those roles is refused with 403. A tenant administrator holds them, and can add them to a service account ../guides/managed-skills.md#give-a-service-account-the-scopes. The tenant must also have the skills feature on.
 ---
 
 # ferentin_managed_skill_versions (Data Source)
@@ -14,7 +14,7 @@ List a managed skill's versions, newest first, to pin an approved one on `ferent
 
 Needs `skills:r`.
 
-~> The platform's built-in `ferentin.iac.*` roles do not hold the `skills:*` scopes, so a service account that has only those roles is refused with 403. A tenant administrator holds them, and can [add them to a service account](../guides/managed-skills.md). The tenant must also have the skills feature on.
+~> The platform's built-in `ferentin.iac.*` roles do not hold the `skills:*` scopes, so a service account that has only those roles is refused with 403. A tenant administrator holds them, and can [add them to a service account](../guides/managed-skills.md#give-a-service-account-the-scopes). The tenant must also have the skills feature on.
 
 ## Example Usage
 

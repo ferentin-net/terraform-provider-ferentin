@@ -54,7 +54,7 @@ func tenantIDAttribute() schema.StringAttribute {
 // managedSkillsScopeNote is shared by every managed-skill resource's docs.
 const managedSkillsScopeNote = "\n\n~> The platform's built-in `ferentin.iac.*` roles do not hold the `skills:*` " +
 	"scopes, so a service account that has only those roles is refused with 403. A tenant administrator holds " +
-	"them, and can [add them to a service account](../guides/managed-skills.md). " +
+	"them, and can [add them to a service account](../guides/managed-skills.md#give-a-service-account-the-scopes). " +
 	"The tenant must also have the skills feature on."
 
 // addSkillsError is addSDKError with the two reasons a managed-skills write is

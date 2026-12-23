@@ -6,7 +6,7 @@ description: |-
   Sends a managed skill to device groups: the endpoint installs it into the named agents on every device in them, and removes it when the assignment goes.
   Leave version_id out to follow the latest approved version, so that approving a new version in the console is what rolls it out. Until the skill has an approved version, the assignment exists and sends nothing (resolved_version_id is null).
   Needs skills:r and skills:distribute.
-  ~> The platform's built-in ferentin.iac.* roles do not hold the skills:* scopes, so a service account that has only those roles is refused with 403. A tenant administrator holds them, and can add them to a service account ../guides/managed-skills.md. The tenant must also have the skills feature on.
+  ~> The platform's built-in ferentin.iac.* roles do not hold the skills:* scopes, so a service account that has only those roles is refused with 403. A tenant administrator holds them, and can add them to a service account ../guides/managed-skills.md#give-a-service-account-the-scopes. The tenant must also have the skills feature on.
   Import
   
   terraform import ferentin_managed_skill_assignment.example <tenant_id>/<skill_id>/<assignment_id>
@@ -20,7 +20,7 @@ Leave `version_id` out to follow the latest approved version, so that approving 
 
 Needs `skills:r` and `skills:distribute`.
 
-~> The platform's built-in `ferentin.iac.*` roles do not hold the `skills:*` scopes, so a service account that has only those roles is refused with 403. A tenant administrator holds them, and can [add them to a service account](../guides/managed-skills.md). The tenant must also have the skills feature on.
+~> The platform's built-in `ferentin.iac.*` roles do not hold the `skills:*` scopes, so a service account that has only those roles is refused with 403. A tenant administrator holds them, and can [add them to a service account](../guides/managed-skills.md#give-a-service-account-the-scopes). The tenant must also have the skills feature on.
 
 ## Import
 
