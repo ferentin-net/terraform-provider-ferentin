@@ -16,12 +16,14 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/setdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
 	"github.com/ferentin-net/ferentin-cli-app/pkg/adminapi"
+	"github.com/ferentin-net/ferentin-cli-app/pkg/adminapi/gen"
 )
 
 // GCPWorkloadIdentityResource is the `ferentin_gcp_workload_identity`
@@ -55,6 +57,8 @@ type GCPWorkloadIdentityResourceModel struct {
 	ScopeCeiling        types.Set    `tfsdk:"scope_ceiling"`
 	AllowedProviderIDs  types.Set    `tfsdk:"allowed_provider_ids"`
 	Status              types.String `tfsdk:"status"`
+
+	AllowedLLMProviderTypes types.Set `tfsdk:"allowed_llm_provider_types"`
 
 	// Write-only: read from config on update, never stored in state.
 	ConfirmPrivilegedChange types.Bool `tfsdk:"confirm_privileged_change"`
@@ -91,6 +95,9 @@ var gcpIdentitySetupAttrTypes = map[string]attr.Type{
 const (
 	gcpModeServiceAccount   = "service_account"
 	gcpModeDomainDelegation = "domain_delegation"
+
+	// The scope Vertex AI tokens need in the identity's ceiling.
+	gcpCloudPlatformScope = "https://www.googleapis.com/auth/cloud-platform"
 )
 
 // The platform's own rules (shared-core GoogleWifIssuer, admin-api
@@ -146,15 +153,17 @@ func (r *GCPWorkloadIdentityResource) Schema(_ context.Context, _ resource.Schem
 			"`upstream_auth_strategy = \"google_wif\"` mints Google access tokens through it, by Workload " +
 			"Identity Federation: Ferentin signs a short-lived assertion as the tenant's own issuer, Google's STS " +
 			"exchanges it, and IAM Credentials impersonates the service account. No Google key or secret is " +
-			"stored anywhere.\n\n" +
+			"stored anywhere. A Vertex AI `ferentin_llm_provider` with `auth_type = \"workload_identity\"` uses " +
+			"one the same way.\n\n" +
 			"The computed `setup` object holds what your Google Cloud configuration must name: the issuer for the " +
 			"workload identity pool provider, its attribute condition, and the principal to grant on the service " +
 			"account. See the [keyless Google Drive guide](../guides/google-drive-keyless.md).\n\n" +
 			"**Privileged changes.** Changing `wif_provider`, `jwt_audience_override`, `service_account_email`, " +
-			"`mode` or `dwd_subject`, adding a scope to `scope_ceiling` or adding a provider to " +
-			"`allowed_provider_ids` pauses every MCP server using the identity until the identity's test passes " +
-			"again. The plan refuses such a change, naming the servers it pauses, until you set " +
-			"`confirm_privileged_change = true`. Narrowing the ceiling or the provider list applies at once.\n\n" +
+			"`mode` or `dwd_subject`, adding a scope to `scope_ceiling`, or adding to `allowed_provider_ids` " +
+			"or `allowed_llm_provider_types` pauses every MCP server and LLM provider using the identity until " +
+			"the identity's test passes again. The plan refuses such a change, naming what it pauses, until you set " +
+			"`confirm_privileged_change = true`. Narrowing the ceiling or either list applies at once.\n\n" +
+			"**Destroy** is refused while an MCP server or LLM provider uses the identity.\n\n" +
 			"Needs `idps:rw`. Requires a platform with keyless Google identities enabled; on any other, every " +
 			"call answers 404.\n\n" +
 			"## Import\n\n" +
@@ -179,7 +188,7 @@ func (r *GCPWorkloadIdentityResource) Schema(_ context.Context, _ resource.Schem
 			},
 			"identity_id": schema.StringAttribute{
 				MarkdownDescription: "Server-generated UUID of the identity. This is what " +
-					"`ferentin_mcp_server.gcp_workload_identity_id` takes.",
+					"`gcp_workload_identity_id` takes on `ferentin_mcp_server` and `ferentin_llm_provider`.",
 				Computed:      true,
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
@@ -232,7 +241,7 @@ func (r *GCPWorkloadIdentityResource) Schema(_ context.Context, _ resource.Schem
 			},
 			"mode": schema.StringAttribute{
 				MarkdownDescription: "`service_account`: the token is the service account's own (Google Cloud " +
-					"servers such as BigQuery). `domain_delegation`: the service account acts as the Workspace " +
+					"servers such as BigQuery, and Vertex AI). `domain_delegation`: the service account acts as the Workspace " +
 					"user in `dwd_subject` (Drive, Docs, Sheets and Slides). Privileged.",
 				Required:   true,
 				Validators: []validator.String{stringvalidator.OneOf(gcpModeServiceAccount, gcpModeDomainDelegation)},
@@ -264,12 +273,24 @@ func (r *GCPWorkloadIdentityResource) Schema(_ context.Context, _ resource.Schem
 				MarkdownDescription: "The catalog MCP providers whose servers may use this identity (for example " +
 					"the Google Drive provider's `provider_id` from `data.ferentin_mcp_providers`). Only platform " +
 					"catalog providers that offer keyless Google access are accepted. Adding one is privileged; " +
-					"removing one applies at once.",
+					"removing one applies at once. May be `[]` for an identity only LLM providers use.",
 				Required:    true,
 				ElementType: types.StringType,
 				Validators: []validator.Set{
-					setvalidator.SizeBetween(1, 50),
+					setvalidator.SizeAtMost(50),
 					setvalidator.ValueStringsAre(stringvalidator.RegexMatches(uuidPattern, "must be a lower-case UUID")),
+				},
+			},
+			"allowed_llm_provider_types": schema.SetAttribute{
+				MarkdownDescription: "The LLM provider types whose instances may use this identity: " +
+					"`google-vertex`, `anthropic-vertex`. Default none. Needs `mode = \"service_account\"` and `" +
+					gcpCloudPlatformScope + "` in `scope_ceiling`. Adding one is privileged; removing one applies " +
+					"at once.",
+				Optional: true, Computed: true,
+				ElementType: types.StringType,
+				Default:     setdefault.StaticValue(types.SetValueMust(types.StringType, []attr.Value{})),
+				Validators: []validator.Set{
+					setvalidator.ValueStringsAre(stringvalidator.OneOf("google-vertex", "anthropic-vertex")),
 				},
 			},
 			"status": schema.StringAttribute{
@@ -280,8 +301,8 @@ func (r *GCPWorkloadIdentityResource) Schema(_ context.Context, _ resource.Schem
 				Validators:          []validator.String{stringvalidator.OneOf("active", "disabled")},
 			},
 			"confirm_privileged_change": schema.BoolAttribute{
-				MarkdownDescription: "Set `true` to apply a privileged change. The plan names the servers it pauses " +
-					"and the service accounts that call them; they resume when the identity's test passes against " +
+				MarkdownDescription: "Set `true` to apply a privileged change. The plan names the MCP servers and " +
+					"LLM providers it pauses, and the service accounts that call the servers; they resume when the identity's test passes against " +
 					"the new configuration (`data.ferentin_gcp_workload_identity_test`).\n\n" +
 					"**WriteOnly** (Terraform 1.11+): sent on the update it is configured for and never stored. " +
 					"Remove it once the change is applied, so the next privileged change is a deliberate decision " +
@@ -304,7 +325,7 @@ func (r *GCPWorkloadIdentityResource) Schema(_ context.Context, _ resource.Schem
 			},
 			"test_required": schema.BoolAttribute{
 				MarkdownDescription: "True while no test has passed against the current configuration. Every " +
-					"server using the identity is paused meanwhile. Run `data.ferentin_gcp_workload_identity_test` " +
+					"MCP server and LLM provider using the identity is paused meanwhile. Run `data.ferentin_gcp_workload_identity_test` " +
 					"to clear it.",
 				Computed: true,
 			},
@@ -345,12 +366,31 @@ func (r *GCPWorkloadIdentityResource) Schema(_ context.Context, _ resource.Schem
 	}
 }
 
-// ValidateConfig: dwd_subject goes with domain_delegation and nothing else.
+// ValidateConfig: dwd_subject goes with domain_delegation and nothing else, and
+// Vertex LLM providers need a service_account identity that may mint
+// cloud-platform tokens.
 func (r *GCPWorkloadIdentityResource) ValidateConfig(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
 	var mode, subject types.String
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("mode"), &mode)...)
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("dwd_subject"), &subject)...)
-	if resp.Diagnostics.HasError() || mode.IsUnknown() || mode.IsNull() || subject.IsUnknown() {
+	var llmTypes, ceiling types.Set
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("allowed_llm_provider_types"), &llmTypes)...)
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("scope_ceiling"), &ceiling)...)
+	if resp.Diagnostics.HasError() {
+		return
+	}
+	if len(llmTypes.Elements()) > 0 {
+		if mode.ValueString() == gcpModeDomainDelegation {
+			resp.Diagnostics.AddAttributeError(path.Root("allowed_llm_provider_types"), "LLM providers need service_account mode",
+				"A Vertex AI provider calls Google as the service account itself. Set mode = \"service_account\", "+
+					"or use another identity for it.")
+		}
+		if known, has := setHas(ceiling, gcpCloudPlatformScope); known && !has {
+			resp.Diagnostics.AddAttributeError(path.Root("scope_ceiling"), "Missing the Vertex AI scope",
+				"allowed_llm_provider_types needs "+gcpCloudPlatformScope+" in scope_ceiling.")
+		}
+	}
+	if mode.IsUnknown() || mode.IsNull() || subject.IsUnknown() {
 		return
 	}
 	switch mode.ValueString() {
@@ -365,6 +405,20 @@ func (r *GCPWorkloadIdentityResource) ValidateConfig(ctx context.Context, req re
 				"dwd_subject is only for mode = \"domain_delegation\". Remove it, or change the mode.")
 		}
 	}
+}
+
+// setHas reports whether a set of strings holds v. known is false while an
+// unknown element could still turn out to be v.
+func setHas(s types.Set, v string) (known, has bool) {
+	known = !s.IsUnknown()
+	for _, e := range s.Elements() {
+		if e.IsUnknown() {
+			known = false
+		} else if str, ok := e.(types.String); ok && str.ValueString() == v {
+			return true, true
+		}
+	}
+	return known, false
 }
 
 // ModifyPlan refuses an unconfirmed privileged change at plan time and names
@@ -391,11 +445,19 @@ func (r *GCPWorkloadIdentityResource) ModifyPlan(ctx context.Context, req resour
 	}
 	confirmed := !confirm.IsNull() && !confirm.IsUnknown() && confirm.ValueBool()
 
-	servers := "Could not list the servers using this identity"
+	servers := "Could not list the servers using this identity."
 	if r.sdk != nil {
 		list, err := r.sdk.GCPWorkloadIdentities().Servers(ctx, r.resolveTenant(state.TenantID), state.IdentityID.ValueString())
 		if err == nil {
 			servers = describeGCPIdentityServers(list)
+		}
+		if members := setMembers(ctx, state.AllowedLLMProviderTypes); len(members) > 0 {
+			llms, err := r.sdk.GCPWorkloadIdentities().LLMProviders(ctx, r.resolveTenant(state.TenantID), state.IdentityID.ValueString())
+			if err != nil {
+				servers += "\n\nCould not list the LLM providers using this identity."
+			} else {
+				servers += "\n\n" + describeGCPIdentityLLMProviders(llms)
+			}
 		}
 	}
 	summary := "Changing " + strings.Join(changed, ", ") + " is a privileged change"
@@ -437,6 +499,7 @@ func gcpPrivilegedChanges(ctx context.Context, state, plan GCPWorkloadIdentityRe
 	}{
 		{"the scope ceiling (a scope added)", state.ScopeCeiling, plan.ScopeCeiling},
 		{"the allowed providers (a provider added)", state.AllowedProviderIDs, plan.AllowedProviderIDs},
+		{"the allowed LLM provider types (a type added)", state.AllowedLLMProviderTypes, plan.AllowedLLMProviderTypes},
 	} {
 		if f.now.IsUnknown() {
 			return nil, false
@@ -477,6 +540,21 @@ func describeGCPIdentityServers(list []adminapi.GCPWorkloadIdentityServer) strin
 	return fmt.Sprintf("%d MCP server(s) use this identity:\n%s", len(list), strings.Join(lines, "\n"))
 }
 
+func describeGCPIdentityLLMProviders(list []adminapi.GCPWorkloadIdentityLLMProvider) string {
+	if len(list) == 0 {
+		return "No LLM provider uses this identity yet."
+	}
+	lines := make([]string, 0, len(list))
+	for _, p := range list {
+		line := "  - " + strPtrToTF(p.InstanceName).ValueString() + " (" + enumPtrToTF(p.ProviderType).ValueString()
+		if p.Enabled != nil && !*p.Enabled {
+			line += ", disabled"
+		}
+		lines = append(lines, line+")")
+	}
+	return fmt.Sprintf("%d LLM provider(s) use this identity:\n%s", len(list), strings.Join(lines, "\n"))
+}
+
 func (r *GCPWorkloadIdentityResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
 	var plan GCPWorkloadIdentityResourceModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
@@ -501,6 +579,8 @@ func (r *GCPWorkloadIdentityResource) Create(ctx context.Context, req resource.C
 		return
 	}
 	body.AllowedProviderIds = &providers
+	body.AllowedLlmProviderTypes = llmProviderTypes[gen.GcpWorkloadIdentityCreateRequestAllowedLlmProviderTypes](
+		ctx, plan.AllowedLLMProviderTypes, types.SetNull(types.StringType))
 	if !plan.Status.IsNull() && !plan.Status.IsUnknown() {
 		v := adminapi.GCPWorkloadIdentityCreateStatus(plan.Status.ValueString())
 		body.Status = &v
@@ -606,7 +686,24 @@ func gcpIdentityUpdateBody(ctx context.Context, state, plan GCPWorkloadIdentityR
 		}
 		body.AllowedProviderIds = &parsed
 	}
+	body.AllowedLlmProviderTypes = llmProviderTypes[gen.GcpWorkloadIdentityUpdateRequestAllowedLlmProviderTypes](
+		ctx, plan.AllowedLLMProviderTypes, state.AllowedLLMProviderTypes)
 	return body, true
+}
+
+// llmProviderTypes is the wire form of allowed_llm_provider_types. It is left
+// out while both sides are empty, so an identity that never used it writes the
+// same body to a platform that predates the field (#3619).
+func llmProviderTypes[T ~string](ctx context.Context, plan, state types.Set) *[]T {
+	want := sortedSetStrings(ctx, plan)
+	if plan.IsUnknown() || len(want) == 0 && len(state.Elements()) == 0 {
+		return nil
+	}
+	out := make([]T, 0, len(want))
+	for _, v := range want {
+		out = append(out, T(v))
+	}
+	return &out
 }
 
 // clearableString is the PATCH value of an Optional string that the platform
@@ -637,8 +734,7 @@ func (r *GCPWorkloadIdentityResource) Delete(ctx context.Context, req resource.D
 	version := strconv.FormatInt(state.Version.ValueInt64(), 10)
 	err := r.sdk.GCPWorkloadIdentities().Delete(ctx, tenantID, state.IdentityID.ValueString(), version)
 	if err != nil && !errors.Is(err, adminapi.ErrNotFound) {
-		addSDKError(&resp.Diagnostics, "Failed to delete Google workload identity "+
-			"(an MCP server still using it must be deleted or moved to another identity first)", err)
+		addSDKError(&resp.Diagnostics, "Failed to delete Google workload identity", err)
 	}
 }
 
@@ -699,6 +795,11 @@ func gcpWorkloadIdentityToModel(tenantID string, g *adminapi.GCPWorkloadIdentity
 		m.AllowedProviderIDs = stringSetValue(&ids)
 	} else {
 		m.AllowedProviderIDs = types.SetNull(types.StringType)
+	}
+	// Absent from a platform that predates the field, which means none.
+	m.AllowedLLMProviderTypes = stringSetValue(&[]string{})
+	if g.AllowedLlmProviderTypes != nil {
+		m.AllowedLLMProviderTypes = stringSetValue(g.AllowedLlmProviderTypes)
 	}
 	m.Status = enumPtrToTF(g.Status)
 	m.Version = int64PtrToTF(g.Version)

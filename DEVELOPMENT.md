@@ -221,6 +221,10 @@ FERENTIN_ACC_IDENTITY_SCOPES=1 make testacc-local RUN='TestAccWorkload'
 Run them as a principal that legitimately carries `idps:rw` — a tenant admin, or
 a purpose-built role — rather than by editing the IaC one.
 
+`TestAccManagedSkill_basic` skips the same way, and runs with the same variable:
+the IaC roles hold no `skills:*` scope. It needs `skills:r`, `skills:rw`,
+`skills:distribute` and `devices:groups:rw`.
+
 ### Usage policy unit limits
 
 `TestAccUsagePolicy_unitLimits` needs an MCP server connection whose card declares a metering pool,

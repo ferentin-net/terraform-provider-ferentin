@@ -3,9 +3,10 @@
 page_title: "ferentin_gcp_workload_identity Resource - Ferentin"
 subcategory: ""
 description: |-
-  A keyless Google identity. An ferentin_mcp_server with upstream_auth_strategy = "google_wif" mints Google access tokens through it, by Workload Identity Federation: Ferentin signs a short-lived assertion as the tenant's own issuer, Google's STS exchanges it, and IAM Credentials impersonates the service account. No Google key or secret is stored anywhere.
+  A keyless Google identity. An ferentin_mcp_server with upstream_auth_strategy = "google_wif" mints Google access tokens through it, by Workload Identity Federation: Ferentin signs a short-lived assertion as the tenant's own issuer, Google's STS exchanges it, and IAM Credentials impersonates the service account. No Google key or secret is stored anywhere. A Vertex AI ferentin_llm_provider with auth_type = "workload_identity" uses one the same way.
   The computed setup object holds what your Google Cloud configuration must name: the issuer for the workload identity pool provider, its attribute condition, and the principal to grant on the service account. See the keyless Google Drive guide ../guides/google-drive-keyless.md.
-  Privileged changes. Changing wif_provider, jwt_audience_override, service_account_email, mode or dwd_subject, adding a scope to scope_ceiling or adding a provider to allowed_provider_ids pauses every MCP server using the identity until the identity's test passes again. The plan refuses such a change, naming the servers it pauses, until you set confirm_privileged_change = true. Narrowing the ceiling or the provider list applies at once.
+  Privileged changes. Changing wif_provider, jwt_audience_override, service_account_email, mode or dwd_subject, adding a scope to scope_ceiling, or adding to allowed_provider_ids or allowed_llm_provider_types pauses every MCP server and LLM provider using the identity until the identity's test passes again. The plan refuses such a change, naming what it pauses, until you set confirm_privileged_change = true. Narrowing the ceiling or either list applies at once.
+  Destroy is refused while an MCP server or LLM provider uses the identity.
   Needs idps:rw. Requires a platform with keyless Google identities enabled; on any other, every call answers 404.
   Import
   
@@ -14,11 +15,13 @@ description: |-
 
 # ferentin_gcp_workload_identity (Resource)
 
-A keyless Google identity. An `ferentin_mcp_server` with `upstream_auth_strategy = "google_wif"` mints Google access tokens through it, by Workload Identity Federation: Ferentin signs a short-lived assertion as the tenant's own issuer, Google's STS exchanges it, and IAM Credentials impersonates the service account. No Google key or secret is stored anywhere.
+A keyless Google identity. An `ferentin_mcp_server` with `upstream_auth_strategy = "google_wif"` mints Google access tokens through it, by Workload Identity Federation: Ferentin signs a short-lived assertion as the tenant's own issuer, Google's STS exchanges it, and IAM Credentials impersonates the service account. No Google key or secret is stored anywhere. A Vertex AI `ferentin_llm_provider` with `auth_type = "workload_identity"` uses one the same way.
 
 The computed `setup` object holds what your Google Cloud configuration must name: the issuer for the workload identity pool provider, its attribute condition, and the principal to grant on the service account. See the [keyless Google Drive guide](../guides/google-drive-keyless.md).
 
-**Privileged changes.** Changing `wif_provider`, `jwt_audience_override`, `service_account_email`, `mode` or `dwd_subject`, adding a scope to `scope_ceiling` or adding a provider to `allowed_provider_ids` pauses every MCP server using the identity until the identity's test passes again. The plan refuses such a change, naming the servers it pauses, until you set `confirm_privileged_change = true`. Narrowing the ceiling or the provider list applies at once.
+**Privileged changes.** Changing `wif_provider`, `jwt_audience_override`, `service_account_email`, `mode` or `dwd_subject`, adding a scope to `scope_ceiling`, or adding to `allowed_provider_ids` or `allowed_llm_provider_types` pauses every MCP server and LLM provider using the identity until the identity's test passes again. The plan refuses such a change, naming what it pauses, until you set `confirm_privileged_change = true`. Narrowing the ceiling or either list applies at once.
+
+**Destroy** is refused while an MCP server or LLM provider uses the identity.
 
 Needs `idps:rw`. Requires a platform with keyless Google identities enabled; on any other, every call answers 404.
 
@@ -71,8 +74,8 @@ output "principal" {
 
 ### Required
 
-- `allowed_provider_ids` (Set of String) The catalog MCP providers whose servers may use this identity (for example the Google Drive provider's `provider_id` from `data.ferentin_mcp_providers`). Only platform catalog providers that offer keyless Google access are accepted. Adding one is privileged; removing one applies at once.
-- `mode` (String) `service_account`: the token is the service account's own (Google Cloud servers such as BigQuery). `domain_delegation`: the service account acts as the Workspace user in `dwd_subject` (Drive, Docs, Sheets and Slides). Privileged.
+- `allowed_provider_ids` (Set of String) The catalog MCP providers whose servers may use this identity (for example the Google Drive provider's `provider_id` from `data.ferentin_mcp_providers`). Only platform catalog providers that offer keyless Google access are accepted. Adding one is privileged; removing one applies at once. May be `[]` for an identity only LLM providers use.
+- `mode` (String) `service_account`: the token is the service account's own (Google Cloud servers such as BigQuery, and Vertex AI). `domain_delegation`: the service account acts as the Workspace user in `dwd_subject` (Drive, Docs, Sheets and Slides). Privileged.
 - `name` (String) Display name, unique in the tenant.
 - `scope_ceiling` (Set of String) The most any server using this identity may ask Google for, as `https://www.googleapis.com/auth/...` URLs. The identity's test mints a token for all of them. Adding a scope is privileged; removing one applies at once.
 - `service_account_email` (String) The Google service account the identity acts as. Use one dedicated to this identity. Privileged.
@@ -82,7 +85,8 @@ output "principal" {
 
 > **NOTE**: [Write-only arguments](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments) are supported in Terraform 1.11 and later.
 
-- `confirm_privileged_change` (Boolean, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) Set `true` to apply a privileged change. The plan names the servers it pauses and the service accounts that call them; they resume when the identity's test passes against the new configuration (`data.ferentin_gcp_workload_identity_test`).
+- `allowed_llm_provider_types` (Set of String) The LLM provider types whose instances may use this identity: `google-vertex`, `anthropic-vertex`. Default none. Needs `mode = "service_account"` and `https://www.googleapis.com/auth/cloud-platform` in `scope_ceiling`. Adding one is privileged; removing one applies at once.
+- `confirm_privileged_change` (Boolean, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) Set `true` to apply a privileged change. The plan names the MCP servers and LLM providers it pauses, and the service accounts that call the servers; they resume when the identity's test passes against the new configuration (`data.ferentin_gcp_workload_identity_test`).
 
 **WriteOnly** (Terraform 1.11+): sent on the update it is configured for and never stored. Remove it once the change is applied, so the next privileged change is a deliberate decision again.
 - `description` (String) Optional description. Removing it clears it.
@@ -97,14 +101,14 @@ output "principal" {
 - `created_at` (String)
 - `created_by` (String)
 - `id` (String) Composite Terraform resource ID `<tenant_id>/<identity_id>`.
-- `identity_id` (String) Server-generated UUID of the identity. This is what `ferentin_mcp_server.gcp_workload_identity_id` takes.
+- `identity_id` (String) Server-generated UUID of the identity. This is what `gcp_workload_identity_id` takes on `ferentin_mcp_server` and `ferentin_llm_provider`.
 - `last_modified_by` (String)
 - `last_test_at` (String) RFC 3339 time of the last test.
 - `managed_by` (String)
 - `managed_by_client_id` (String)
 - `managed_by_module` (String)
 - `setup` (Attributes) What your Google Cloud configuration must name. (see [below for nested schema](#nestedatt--setup))
-- `test_required` (Boolean) True while no test has passed against the current configuration. Every server using the identity is paused meanwhile. Run `data.ferentin_gcp_workload_identity_test` to clear it.
+- `test_required` (Boolean) True while no test has passed against the current configuration. Every MCP server and LLM provider using the identity is paused meanwhile. Run `data.ferentin_gcp_workload_identity_test` to clear it.
 - `tested_version` (Number) The `config_version` the last passing test ran against.
 - `updated_at` (String)
 - `updated_by` (String)

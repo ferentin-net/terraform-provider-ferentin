@@ -64,6 +64,8 @@ func (f *fakeGCPIdentities) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 	case r.Method == http.MethodGet && r.URL.Path == item+"/servers":
 		_, _ = w.Write([]byte(`[{"id":"` + usageServerID + `","instanceName":"drive-reports","callers":["fc_reporting"],"callersNamed":true}]`))
+	case r.Method == http.MethodGet && r.URL.Path == item+"/llm-providers":
+		_, _ = w.Write([]byte(`[{"id":"` + fakeInstanceID + `","instanceName":"vertex-prod","providerType":"google-vertex","enabled":true}]`))
 	case r.Method == http.MethodGet && r.URL.Path == item:
 		_ = json.NewEncoder(w).Encode(f.identity)
 	case r.Method == http.MethodPatch && r.URL.Path == item:
@@ -116,7 +118,7 @@ func (f *fakeGCPIdentities) privileged(body map[string]any) bool {
 			return true
 		}
 	}
-	for _, k := range []string{"scopeCeiling", "allowedProviderIds"} {
+	for _, k := range []string{"scopeCeiling", "allowedProviderIds", "allowedLlmProviderTypes"} {
 		had := map[string]bool{}
 		for _, v := range asStrings(f.identity[k]) {
 			had[v] = true
@@ -264,6 +266,57 @@ func TestGCPWorkloadIdentity_Lifecycle(t *testing.T) {
 	})
 }
 
+// An identity for Vertex AI only: no MCP provider, a type added as a privileged
+// change, and the plan naming the LLM providers a later one pauses. A body
+// that never used the field must not mention it.
+func TestGCPWorkloadIdentity_LLMProviderTypes(t *testing.T) {
+	fake := &fakeGCPIdentities{}
+	block := hermeticProvider(t, fake)
+	cfg := func(body string) string {
+		return block + `
+resource "ferentin_gcp_workload_identity" "vertex" {
+  name                  = "vertex"
+  wif_provider          = "//iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/ferentin/providers/vertex"
+  service_account_email = "ferentin-vertex@acme-prod.iam.gserviceaccount.com"
+  mode                  = "service_account"
+  scope_ceiling         = ["https://www.googleapis.com/auth/cloud-platform"]
+  allowed_provider_ids  = []
+` + body + "\n}\n"
+	}
+	one := `  allowed_llm_provider_types = ["google-vertex"]`
+	both := `  allowed_llm_provider_types = ["google-vertex", "anthropic-vertex"]`
+	confirm := "\n  confirm_privileged_change = true"
+	addr := "ferentin_gcp_workload_identity.vertex"
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: cfg(""),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(addr, "allowed_llm_provider_types.#", "0"),
+					fake.check(func(_ map[string]any, _ string, identity map[string]any) error {
+						if _, sent := identity["allowedLlmProviderTypes"]; sent {
+							return fmt.Errorf("create sent an empty allowedLlmProviderTypes")
+						}
+						return nil
+					})),
+			},
+			{Config: cfg(one), ExpectError: regexp.MustCompile(`(?s)allowed LLM provider types.*privileged change`)},
+			{Config: cfg(one + confirm), Check: resource.TestCheckResourceAttr(addr, "allowed_llm_provider_types.#", "1")},
+			{Config: cfg(both), ExpectError: regexp.MustCompile(`(?s)privileged change.*vertex-prod \(google-vertex\)`)},
+			{ // Removing the last one is not privileged, and is sent.
+				Config: cfg(""),
+				Check: fake.check(func(patch map[string]any, _ string, _ map[string]any) error {
+					if v, sent := patch["allowedLlmProviderTypes"].([]any); !sent || len(v) != 0 {
+						return fmt.Errorf("sent %v, want an empty list", patch["allowedLlmProviderTypes"])
+					}
+					return nil
+				}),
+			},
+		},
+	})
+}
+
 func TestGCPWorkloadIdentity_PlanTimeRules(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	cases := []struct {
@@ -276,6 +329,12 @@ func TestGCPWorkloadIdentity_PlanTimeRules(t *testing.T) {
   scope_ceiling = ["drive.readonly"]`, regexp.MustCompile(`must be a Google scope URL`)},
 		{"a user with surrounding space", `dwd_subject = " r@acme.example"
   scope_ceiling = ["https://www.googleapis.com/auth/drive.readonly"]`, regexp.MustCompile(`must not be empty or start or end`)},
+		{"an LLM provider on a delegated identity", `dwd_subject = "r@acme.example"
+  allowed_llm_provider_types = ["google-vertex"]
+  scope_ceiling = ["https://www.googleapis.com/auth/cloud-platform"]`, regexp.MustCompile(`need service_account mode`)},
+		{"an LLM provider without its scope", `dwd_subject = "r@acme.example"
+  allowed_llm_provider_types = ["google-vertex"]
+  scope_ceiling = ["https://www.googleapis.com/auth/drive.readonly"]`, regexp.MustCompile(`Missing the Vertex AI scope`)},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

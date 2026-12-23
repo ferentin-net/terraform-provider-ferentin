@@ -166,7 +166,7 @@ authentication options.
 
 ## Resources & data sources
 
-The provider includes **25 resources and 22 data sources**. The
+The provider includes **30 resources and 24 data sources**. The
 [provider reference](docs/index.md#resources-and-data-sources) links every
 resource and data source, including its arguments, examples, and import format.
 

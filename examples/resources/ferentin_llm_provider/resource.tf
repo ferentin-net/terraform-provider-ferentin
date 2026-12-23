@@ -54,3 +54,30 @@ variable "openai_api_key" {
   type      = string
   sensitive = true
 }
+
+# --- Vertex AI with no Google key ---------------------------------------
+# The provider calls Vertex as a service account, through a keyless Google
+# identity. The identity has to pass its test before it can be attached, so
+# apply it, set up Google Cloud from its `setup` output, and run
+# data.ferentin_gcp_workload_identity_test first.
+
+resource "ferentin_gcp_workload_identity" "vertex" {
+  name                  = "Vertex AI"
+  wif_provider          = "//iam.googleapis.com/projects/123456789012/locations/global/workloadIdentityPools/ferentin/providers/ferentin-vertex"
+  service_account_email = "ferentin-vertex@acme-prod.iam.gserviceaccount.com"
+  mode                  = "service_account"
+  scope_ceiling         = ["https://www.googleapis.com/auth/cloud-platform"]
+
+  allowed_provider_ids       = []
+  allowed_llm_provider_types = ["google-vertex"]
+}
+
+resource "ferentin_llm_provider" "vertex" {
+  provider_type = "google-vertex"
+  instance_name = "vertex-prod"
+
+  auth_type                = "workload_identity"
+  gcp_workload_identity_id = ferentin_gcp_workload_identity.vertex.identity_id
+  google_project_id        = "acme-prod"
+  google_location          = "global"
+}

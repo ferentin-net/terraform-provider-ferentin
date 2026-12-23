@@ -63,6 +63,9 @@ type LLMProviderResourceModel struct {
 	ExternalIDWOVersion            types.Int64               `tfsdk:"external_id_wo_version"`
 	SessionDurationMinutes         types.Int64               `tfsdk:"session_duration_minutes"`
 	ModelConstraints               *LLMModelConstraintsModel `tfsdk:"model_constraints"`
+	GCPWorkloadIdentityID          types.String              `tfsdk:"gcp_workload_identity_id"`
+	GoogleProjectID                types.String              `tfsdk:"google_project_id"` // provider_config
+	GoogleLocation                 types.String              `tfsdk:"google_location"`   // provider_config
 
 	// Computed / server-set
 	InstanceID          types.String `tfsdk:"instance_id"` // server-generated UUID
@@ -96,6 +99,8 @@ var (
 	_ resource.ResourceWithConfigure        = (*LLMProviderResource)(nil)
 	_ resource.ResourceWithImportState      = (*LLMProviderResource)(nil)
 	_ resource.ResourceWithConfigValidators = (*LLMProviderResource)(nil)
+	_ resource.ResourceWithValidateConfig   = (*LLMProviderResource)(nil)
+	_ resource.ResourceWithModifyPlan       = (*LLMProviderResource)(nil)
 )
 
 func (r *LLMProviderResource) Metadata(_ context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -114,6 +119,68 @@ func (r *LLMProviderResource) ConfigValidators(_ context.Context) []resource.Con
 			path.MatchRoot("role_arn"),
 		),
 	}
+}
+
+const llmAuthWorkloadIdentity = "workload_identity"
+
+func isVertexProvider(providerType string) bool {
+	return providerType == "google-vertex" || providerType == "anthropic-vertex"
+}
+
+// ValidateConfig checks the platform's rules for a Vertex AI provider that
+// calls Google through a shared identity (platform #3619).
+func (r *LLMProviderResource) ValidateConfig(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
+	attr := func(name string) types.String {
+		var v types.String
+		resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root(name), &v)...)
+		return v
+	}
+	providerType, authType, identity := attr("provider_type"), attr("auth_type"), attr("gcp_workload_identity_id")
+	project, location := attr("google_project_id"), attr("google_location")
+	apiKey, credentials := attr("api_key"), attr("credentials")
+	if resp.Diagnostics.HasError() || providerType.IsUnknown() || authType.IsUnknown() {
+		return
+	}
+	keyless := isVertexProvider(providerType.ValueString()) && authType.ValueString() == llmAuthWorkloadIdentity
+	if !isUnsetString(identity) && !keyless {
+		resp.Diagnostics.AddAttributeError(path.Root("gcp_workload_identity_id"), "gcp_workload_identity_id is not used here",
+			"It needs provider_type google-vertex or anthropic-vertex, and auth_type = \"workload_identity\".")
+	}
+	if !keyless {
+		return
+	}
+	for _, f := range []struct {
+		name  string
+		value types.String
+	}{{"gcp_workload_identity_id", identity}, {"google_project_id", project}, {"google_location", location}} {
+		if isUnsetString(f.value) {
+			resp.Diagnostics.AddAttributeError(path.Root(f.name), "Missing "+f.name,
+				"A "+providerType.ValueString()+" provider with auth_type = \"workload_identity\" needs "+f.name+".")
+		}
+	}
+	for name, v := range map[string]types.String{"api_key": apiKey, "credentials": credentials} {
+		if !isUnsetString(v) {
+			resp.Diagnostics.AddAttributeError(path.Root(name), name+" is not used with a workload identity",
+				"The Google identity supplies a token at request time. Remove "+name+".")
+		}
+	}
+}
+
+// ModifyPlan plans gcp_workload_identity_id when the config leaves it out: the
+// platform clears it when auth_type moves off workload_identity and keeps it
+// otherwise.
+func (r *LLMProviderResource) ModifyPlan(ctx context.Context, req resource.ModifyPlanRequest, resp *resource.ModifyPlanResponse) {
+	if req.Plan.Raw.IsNull() {
+		return
+	}
+	var identity, authType types.String
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("gcp_workload_identity_id"), &identity)...)
+	resp.Diagnostics.Append(req.Plan.GetAttribute(ctx, path.Root("auth_type"), &authType)...)
+	if resp.Diagnostics.HasError() || !identity.IsNull() || authType.IsUnknown() || authType.IsNull() ||
+		authType.ValueString() == llmAuthWorkloadIdentity {
+		return
+	}
+	resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root("gcp_workload_identity_id"), types.StringNull())...)
 }
 
 func (r *LLMProviderResource) Configure(_ context.Context, req resource.ConfigureRequest, resp *resource.ConfigureResponse) {
@@ -203,8 +270,13 @@ func (r *LLMProviderResource) Schema(_ context.Context, _ resource.SchemaRequest
 				Optional: true,
 			},
 			"auth_type": schema.StringAttribute{
-				MarkdownDescription: "Authentication method for this provider. Allowed values vary per provider type; " +
-					"common: `api_key`, `oauth2_client_credentials`, `aws_iam_role`, `gcp_service_account`.",
+				MarkdownDescription: "Authentication method for this provider. The platform refuses one the " +
+					"provider type does not support:\n\n" +
+					"* most providers: `api_key`\n" +
+					"* `google-vertex` and `anthropic-vertex`: `service_account_key` (with `credentials`), " +
+					"`attached_service_account`, or `workload_identity` (keyless, with " +
+					"`gcp_workload_identity_id`). Vertex API keys are no longer accepted.\n" +
+					"* `amazon-bedrock`: `IAM_INSTANCE_PROFILE`, `IAM_ROLE_ARN`, `IAM_ACCESS_KEY` or `API_KEY`",
 				Optional: true,
 				Computed: true,
 			},
@@ -240,6 +312,36 @@ func (r *LLMProviderResource) Schema(_ context.Context, _ resource.SchemaRequest
 				MarkdownDescription: "GCP service-account email for impersonation (Vertex AI flows).",
 				Optional:            true,
 				Computed:            true,
+			},
+			"gcp_workload_identity_id": schema.StringAttribute{
+				MarkdownDescription: "The keyless Google identity a Vertex AI provider calls Google as " +
+					"(`ferentin_gcp_workload_identity.<name>.identity_id`). Required with `auth_type = " +
+					"\"workload_identity\"` on `google-vertex` and `anthropic-vertex`, and used nowhere else. The " +
+					"identity must list the provider type in `allowed_llm_provider_types`, be in `service_account` " +
+					"mode, and have passed its test.",
+				Optional:   true,
+				Computed:   true,
+				Validators: []validator.String{stringvalidator.RegexMatches(uuidPattern, "must be a lower-case UUID")},
+			},
+			"google_project_id": schema.StringAttribute{
+				MarkdownDescription: "Google Cloud project Vertex AI is called in. Required with `auth_type` " +
+					"`workload_identity` and `attached_service_account`. Leaving it out keeps the current value.",
+				Optional: true,
+				Computed: true,
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
+				Validators: []validator.String{stringvalidator.LengthAtLeast(1)},
+			},
+			"google_location": schema.StringAttribute{
+				MarkdownDescription: "Vertex AI location, such as `us-central1` or `global`. Required and kept " +
+					"like `google_project_id`.",
+				Optional: true,
+				Computed: true,
+				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
+				},
+				Validators: []validator.String{stringvalidator.LengthAtLeast(1)},
 			},
 			"aws_region": schema.StringAttribute{
 				MarkdownDescription: "AWS region (Bedrock / IAM flows).",
@@ -389,11 +491,17 @@ func (r *LLMProviderResource) Create(ctx context.Context, req resource.CreateReq
 	setBoolPtr(plan.Enabled, &create.Enabled)
 	setInt32Ptr(plan.Priority, &create.Priority)
 	setInt32Ptr(plan.SessionDurationMinutes, &create.SessionDurationMinutes)
-	if pc, err := buildProviderConfig(ctx, plan.ModelConstraints); err != nil {
+	pc, err := mergeProviderConfig(ctx, nil, plan)
+	if err != nil {
 		resp.Diagnostics.AddError("Invalid model_constraints", err.Error())
 		return
-	} else if pc != nil {
-		create.ProviderConfig = pc
+	}
+	if len(pc) > 0 {
+		create.ProviderConfig = &pc
+	}
+	if create.GcpWorkloadIdentityId, err = optionalUUID(plan.GCPWorkloadIdentityID); err != nil {
+		resp.Diagnostics.AddAttributeError(path.Root("gcp_workload_identity_id"), "Invalid UUID", err.Error())
+		return
 	}
 
 	inst, err := r.sdk.LLMProviderInstances().Create(ctx, tenantID, create)
@@ -463,11 +571,27 @@ func (r *LLMProviderResource) Update(ctx context.Context, req resource.UpdateReq
 	setStringPtr(plan.ImpersonateServiceAccountEmail, &update.ImpersonateServiceAccountEmail)
 	setBoolPtr(plan.Enabled, &update.Enabled)
 	setInt32Ptr(plan.Priority, &update.Priority)
-	if pc, err := buildProviderConfig(ctx, plan.ModelConstraints); err != nil {
-		resp.Diagnostics.AddError("Invalid model_constraints", err.Error())
+	var err error
+	if update.GcpWorkloadIdentityId, err = optionalUUID(plan.GCPWorkloadIdentityID); err != nil {
+		resp.Diagnostics.AddAttributeError(path.Root("gcp_workload_identity_id"), "Invalid UUID", err.Error())
 		return
-	} else if pc != nil {
-		update.ProviderConfig = pc
+	}
+	// The PATCH replaces provider_config whole, and it holds keys this resource
+	// does not manage (a Bedrock role ARN, a console-only option). So a change
+	// to a managed key is merged into the stored map, and with no change the
+	// map is not sent.
+	if providerConfigChanged(plan, state) {
+		current, err := r.sdk.LLMProviderInstances().Get(ctx, tenantID, instanceID)
+		if err != nil {
+			addSDKError(&resp.Diagnostics, "Failed to read LLM provider instance before updating it", err)
+			return
+		}
+		pc, err := mergeProviderConfig(ctx, current.ProviderConfig, plan)
+		if err != nil {
+			resp.Diagnostics.AddError("Invalid model_constraints", err.Error())
+			return
+		}
+		update.ProviderConfig = &pc
 	}
 
 	// WriteOnly secrets are only sent when the user bumped the companion
@@ -595,6 +719,11 @@ func llmInstanceToModel(
 		ExternalID:   types.StringNull(),
 	}
 
+	if m.ProviderType.IsNull() {
+		// After an import. Left null, the next plan would replace the instance.
+		m.ProviderType = strPtrToTF(inst.ProviderType)
+	}
+
 	if inst.Id != nil {
 		m.InstanceID = types.StringValue(inst.Id.String())
 	} else {
@@ -635,34 +764,86 @@ func llmInstanceToModel(
 	// model_constraints lives under provider_config.model_constraints on the
 	// wire. Reverse-decode if the platform echoed it; otherwise carry the
 	// prior model's value forward.
+	m.GCPWorkloadIdentityID = uuidPtrToTF(inst.GcpWorkloadIdentityId)
+	m.GoogleProjectID = providerConfigString(inst.ProviderConfig, googleProjectKey)
+	m.GoogleLocation = providerConfigString(inst.ProviderConfig, googleLocationKey)
 	m.ModelConstraints = readModelConstraintsFromProviderConfig(inst.ProviderConfig, prior.ModelConstraints)
 
 	return m
 }
 
-// buildProviderConfig converts the user-facing model_constraints attribute
-// into the platform's provider_config JSONB shape. Returns nil when the
-// user didn't set the attribute — callers leave provider_config unset so
-// the platform retains existing config on Update.
-func buildProviderConfig(ctx context.Context, mc *LLMModelConstraintsModel) (*map[string]interface{}, error) {
+const (
+	modelConstraintsKey = "model_constraints"
+	googleProjectKey    = "google_project_id"
+	googleLocationKey   = "google_location"
+)
+
+// providerConfigChanged reports whether a provider_config key this resource
+// manages differs between plan and state.
+func providerConfigChanged(plan, state LLMProviderResourceModel) bool {
+	differs := func(p, s types.String) bool { return !p.IsUnknown() && !p.Equal(s) }
+	if differs(plan.GoogleProjectID, state.GoogleProjectID) || differs(plan.GoogleLocation, state.GoogleLocation) {
+		return true
+	}
+	p, s := plan.ModelConstraints, state.ModelConstraints
+	if p == nil || s == nil {
+		return p != s
+	}
+	return !p.Mode.Equal(s.Mode) || !p.Models.Equal(s.Models)
+}
+
+// mergeProviderConfig returns the stored provider_config with the plan's
+// managed keys written over it. model_constraints left out of the config is
+// removed; an unset Google key is left as stored.
+func mergeProviderConfig(ctx context.Context, current *map[string]any, plan LLMProviderResourceModel) (map[string]any, error) {
+	out := map[string]any{}
+	if current != nil {
+		for k, v := range *current {
+			out[k] = v
+		}
+	}
+	for key, v := range map[string]types.String{
+		googleProjectKey: plan.GoogleProjectID, googleLocationKey: plan.GoogleLocation,
+	} {
+		if !v.IsNull() && !v.IsUnknown() {
+			out[key] = v.ValueString()
+		}
+	}
+	mc := plan.ModelConstraints
 	if mc == nil {
-		return nil, nil
+		delete(out, modelConstraintsKey)
+		return out, nil
 	}
-	inner := map[string]interface{}{
-		"mode": mc.Mode.ValueString(),
-	}
+	inner := map[string]any{"mode": mc.Mode.ValueString()}
 	if !mc.Models.IsNull() && !mc.Models.IsUnknown() {
 		var models []string
-		diags := mc.Models.ElementsAs(ctx, &models, false)
-		if diags.HasError() {
+		if diags := mc.Models.ElementsAs(ctx, &models, false); diags.HasError() {
 			return nil, fmt.Errorf("models: %s", diags.Errors()[0].Detail())
 		}
 		inner["models"] = models
 	}
-	pc := map[string]interface{}{
-		"model_constraints": inner,
+	out[modelConstraintsKey] = inner
+	return out, nil
+}
+
+func providerConfigString(pc *map[string]any, key string) types.String {
+	if pc != nil {
+		if s, ok := (*pc)[key].(string); ok && s != "" {
+			return types.StringValue(s)
+		}
 	}
-	return &pc, nil
+	return types.StringNull()
+}
+
+func optionalUUID(v types.String) (*adminapi.UUID, error) {
+	if v.IsNull() || v.IsUnknown() {
+		return nil, nil
+	}
+	u, err := parseUUID(v.ValueString())
+	if err != nil {
+		return nil, err
+	}
+	return &u, nil
 }
 
 // readModelConstraintsFromProviderConfig pulls the user-facing nested model
