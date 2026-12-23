@@ -54,7 +54,8 @@ func tenantIDAttribute() schema.StringAttribute {
 // managedSkillsScopeNote is shared by every managed-skill resource's docs.
 const managedSkillsScopeNote = "\n\n~> The platform's built-in `ferentin.iac.*` roles do not hold the `skills:*` " +
 	"scopes, so a service account that has only those roles is refused with 403. A tenant administrator holds " +
-	"them. The tenant must also have the skills feature on."
+	"them, and can [add them to a service account](../guides/managed-skills.md). " +
+	"The tenant must also have the skills feature on."
 
 // addSkillsError is addSDKError with the two reasons a managed-skills write is
 // refused with 403: the scope, and the tenant's skills feature being off.
@@ -63,7 +64,7 @@ func addSkillsError(diags *diag.Diagnostics, op, scope string, err error) {
 		diags.AddError(fmt.Sprintf("%s — insufficient permissions", op),
 			fmt.Sprintf("Either the provider's client does not hold `%s`, or the tenant's skills feature is "+
 				"off; the details below say which. The built-in `ferentin.iac.*` roles do not hold any "+
-				"`skills:*` scope.\n\nDetails: %s", scope, err.Error()))
+				"`skills:*` scope; the Distribute agent skills guide shows how to add them to a service account.\n\nDetails: %s", scope, err.Error()))
 		return
 	}
 	addSDKError(diags, op, err)

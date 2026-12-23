@@ -10,7 +10,7 @@ description: |-
   Renaming. Changing name in SKILL.md makes another skill, so the old one would be deleted and its assignments removed from devices before the new one is approved. The plan refuses this once the skill has an approved version. Instead, add a second ferentin_managed_skill for the new name, get it approved, move the assignments to it, and then remove the old resource.
   ~> Destroy deletes the skill, with all its versions and their review record. The platform refuses while the skill is assigned to a device group, and refuses to delete a skill that is published or has an approved version unless the client also holds skills:publish.
   Needs skills:r and skills:rw.
-  ~> The platform's built-in ferentin.iac.* roles do not hold the skills:* scopes, so a service account that has only those roles is refused with 403. A tenant administrator holds them. The tenant must also have the skills feature on.
+  ~> The platform's built-in ferentin.iac.* roles do not hold the skills:* scopes, so a service account that has only those roles is refused with 403. A tenant administrator holds them, and can add them to a service account ../guides/managed-skills.md. The tenant must also have the skills feature on.
   Import
   
   terraform import ferentin_managed_skill.example <tenant_id>/<skill_id>
@@ -34,7 +34,7 @@ An agent skill your organization distributes to managed devices, uploaded from a
 
 Needs `skills:r` and `skills:rw`.
 
-~> The platform's built-in `ferentin.iac.*` roles do not hold the `skills:*` scopes, so a service account that has only those roles is refused with 403. A tenant administrator holds them. The tenant must also have the skills feature on.
+~> The platform's built-in `ferentin.iac.*` roles do not hold the `skills:*` scopes, so a service account that has only those roles is refused with 403. A tenant administrator holds them, and can [add them to a service account](../guides/managed-skills.md). The tenant must also have the skills feature on.
 
 ## Import
 

@@ -61,6 +61,8 @@ once the skills people need are assigned.
 ## Required scopes
 
 `skills:r`, `skills:rw` and `skills:distribute` for the skills, and
-`devices:groups:rw` for the groups. The built-in `ferentin.iac.*` roles hold no
-`skills:*` scope, so a service account with only those roles is refused with
-403; a tenant administrator is not.
+`devices:groups:rw` for the groups. A tenant administrator holds them. The
+built-in `ferentin.iac.*` roles hold no `skills:*` scope, so add those to the
+service account itself, as the guide's
+[Give a service account the scopes](../../docs/guides/managed-skills.md#give-a-service-account-the-scopes)
+section shows.

@@ -22,8 +22,30 @@ The configuration is the [`managed-skills`](https://github.com/ferentin-net/terr
 
 - Devices enrolled and running the Ferentin endpoint agent **1.6.73 or later** on macOS or Linux.
 - The tenant has the skills feature on.
-- The provider signs in as a principal that holds `skills:r`, `skills:rw` and `skills:distribute`. A tenant administrator does. The built-in `ferentin.iac.*` roles do not, so a service account with only those roles is refused with 403. Whoever uploads a version cannot approve it, so have someone else review. Deleting a skill that is published or has an approved version also needs `skills:publish`. Without it, `terraform destroy` removes the assignments and then fails on the skill.
+- The provider signs in as a principal that holds `skills:r`, `skills:rw` and `skills:distribute`. A tenant administrator does. The built-in `ferentin.iac.*` roles do not, so a service account needs the scopes [added to it](#give-a-service-account-the-scopes), or it is refused with 403. Whoever uploads a version cannot approve it, so have someone else review. Deleting a skill that is published or has an approved version also needs `skills:publish`. Without it, `terraform destroy` removes the assignments and then fails on the skill.
 - Each skill is a folder with a `SKILL.md` at its top level, whose frontmatter has a `name` in lower-case words joined by hyphens.
+
+## Give a service account the scopes
+
+A service account gets the scopes of its role and any listed on the account itself. The admin console has no field for that list, so a tenant administrator sets it through the admin API. The provider needs no change: it receives the new scopes the next time it signs in.
+
+```sh
+# ADMIN_TOKEN is the access token of an administrator who holds clients:rw.
+# CLIENT_ID is the service account's client ID.
+api="https://api.ferentin.net/admin/tenants/$FERENTIN_TENANT_ID/oidc-clients"
+
+curl -fsS -H "Authorization: Bearer $ADMIN_TOKEN" "$api/by-client-id/$CLIENT_ID" > client.json
+
+jq '.scopes = ((.scopes // []) + ["skills:r", "skills:rw", "skills:distribute"] | unique)' \
+  client.json > updated.json
+
+curl -fsS -X PUT -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  --data @updated.json "$api/$(jq -r .id client.json)"
+```
+
+~> Send the whole record back, as above, not only `scopes`. An update that leaves out `roleId` removes the account's role, and with it everything else the account may do.
+
+Add `skills:publish` only if Terraform should be able to delete approved skills. It also lets the account approve versions that someone else uploaded.
 
 ## Upload and assign a skill
 

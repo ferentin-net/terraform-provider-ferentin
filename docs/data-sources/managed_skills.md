@@ -6,7 +6,7 @@ description: |-
   List every managed skill in the tenant, sorted by name: the skills with at least one uploaded version. Skills written for Ferentin's own agents, which have none, are left out.
   Every item carries import_id, which ferentin_managed_skill's import block takes.
   Needs skills:r.
-  ~> The platform's built-in ferentin.iac.* roles do not hold the skills:* scopes, so a service account that has only those roles is refused with 403. A tenant administrator holds them. The tenant must also have the skills feature on.
+  ~> The platform's built-in ferentin.iac.* roles do not hold the skills:* scopes, so a service account that has only those roles is refused with 403. A tenant administrator holds them, and can add them to a service account ../guides/managed-skills.md. The tenant must also have the skills feature on.
 ---
 
 # ferentin_managed_skills (Data Source)
@@ -17,7 +17,7 @@ Every item carries `import_id`, which `ferentin_managed_skill`'s `import` block 
 
 Needs `skills:r`.
 
-~> The platform's built-in `ferentin.iac.*` roles do not hold the `skills:*` scopes, so a service account that has only those roles is refused with 403. A tenant administrator holds them. The tenant must also have the skills feature on.
+~> The platform's built-in `ferentin.iac.*` roles do not hold the `skills:*` scopes, so a service account that has only those roles is refused with 403. A tenant administrator holds them, and can [add them to a service account](../guides/managed-skills.md). The tenant must also have the skills feature on.
 
 ## Example Usage
 

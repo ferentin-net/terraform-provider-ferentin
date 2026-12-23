@@ -15,7 +15,8 @@ the provider adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   `ferentin_managed_skills` and `ferentin_managed_skill_versions` list what
   exists. A version still needs a person's approval in the admin console. The
   provider's client needs `skills:r`, `skills:rw` and `skills:distribute`, which
-  the built-in `ferentin.iac.*` roles do not hold. New guide and example:
+  the built-in `ferentin.iac.*` roles do not hold; the guide shows how to add
+  them to a service account. New guide and example:
   Distribute agent skills to managed devices.
 - **Network and sandbox limits for local MCP servers**
   (ferentin-net/ferentin-platform#3685, ferentin-net/ferentin-platform#3631):
