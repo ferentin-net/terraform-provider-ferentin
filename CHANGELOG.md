@@ -32,8 +32,10 @@ the provider adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - `ferentin_llm_provider`: changing `model_constraints` erased every other
   stored provider option, such as a Bedrock role ARN or a Vertex project.
   Removing `model_constraints` now removes it instead of failing the apply. An
-  imported provider no longer plans a replacement. The documented `auth_type`
-  values are now the ones the platform accepts.
+  imported provider no longer plans a replacement. A `model_constraints` removed
+  outside Terraform now shows as drift. The documented `auth_type`
+  values are now the ones that work, and `service_account_key` on a Vertex AI
+  provider fails the plan, because the platform never stored the key.
 - Deleting an identity that is still in use says what uses it, instead of
   suggesting that its name is taken.
 

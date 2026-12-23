@@ -35,11 +35,12 @@ func TestReadSkillTree_DigestMatchesPlatform(t *testing.T) {
 		"scripts/extract.py*": "print('hi')\n",
 		"reference/forms.md":  "# Forms\n",
 		// None of these is part of the skill.
-		".DS_Store":            "x",
-		"reference/.DS_Store":  "x",
-		"__MACOSX/._SKILL.md":  "x",
-		".git/HEAD":            "ref: refs/heads/main\n",
-		"scripts/.git/objects": "x",
+		".DS_Store":           "x",
+		"reference/.DS_Store": "x",
+		"__MACOSX/._SKILL.md": "x",
+		".git/HEAD":           "ref: refs/heads/main\n",
+		"scripts/__pycache__/extract.cpython-314.pyc": "x",
+		"scripts/.git/objects":                        "x",
 	})
 	if err := os.Mkdir(filepath.Join(dir, "empty"), 0o755); err != nil {
 		t.Fatal(err)
@@ -70,6 +71,10 @@ func TestReadSkillTree_Refusals(t *testing.T) {
 		"odd character":    {map[string]string{"SKILL.md": md, "a#b.md": ""}, "character outside"},
 		"reserved name":    {map[string]string{"SKILL.md": md, ".ferentin-x/a": ""}, "endpoint agent"},
 		"too deep":         {map[string]string{"SKILL.md": md, strings.Repeat("d/", 16) + "f": ""}, "folders deep"},
+		"secrets":          {map[string]string{"SKILL.md": md, "scripts/.env": ""}, "file of secrets"},
+		"local secrets":    {map[string]string{"SKILL.md": md, ".env.local": ""}, "file of secrets"},
+		"long file name":   {map[string]string{"SKILL.md": md, strings.Repeat("f", 101): ""}, "too long to store"},
+		"long folders":     {map[string]string{"SKILL.md": md, strings.Repeat(strings.Repeat("d", 79)+"/", 2) + strings.Repeat("f", 21): ""}, "too long to store"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := readSkillTree(writeSkill(t, tc.files))
@@ -92,6 +97,14 @@ func TestReadSkillTree_Refusals(t *testing.T) {
 			t.Error("a and A accepted side by side")
 		}
 	})
+}
+
+func TestReadSkillTree_AcceptsLimits(t *testing.T) {
+	d := strings.Repeat("d", 77) + "/" + strings.Repeat("e", 76) + "/"
+	if _, err := readSkillTree(writeSkill(t, map[string]string{"SKILL.md": "---\nname: pdf\n---\n",
+		".env.example": "", d + strings.Repeat("f", 100): ""})); err != nil {
+		t.Error(err)
+	}
 }
 
 func TestSkillNameFrom(t *testing.T) {

@@ -34,6 +34,7 @@ type fakeSkills struct {
 	versions     []map[string]any
 	assignment   map[string]any
 	approvedOnly bool
+	status       string // the skill's own status, "published" or not
 	uploads      []map[string]any
 	writes       []string
 }
@@ -58,7 +59,7 @@ func (f *fakeSkills) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "GET " + tenant + "/skills":
 		items := []any{}
 		if f.name != "" {
-			items = append(items, map[string]any{"id": fakeSkillID, "slug": f.name, "version_count": len(f.versions),
+			items = append(items, map[string]any{"id": fakeSkillID, "slug": f.name, "version_count": len(f.versions), "status": f.status,
 				"latest_version": map[string]any{"versionNumber": len(f.versions), "status": "draft"}})
 		}
 		// A skill for Ferentin's own agents, which is not a managed one.
@@ -103,6 +104,13 @@ func (f *fakeSkills) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if f.assignment != nil {
 			reply(409, map[string]any{"message": "assigned"})
 			return
+		}
+		// The platform's rule for a client without skills:publish.
+		for _, v := range f.versions {
+			if v["status"] == "approved" || f.status == "published" {
+				reply(403, map[string]any{"message": "Deleting it needs skills:publish."})
+				return
+			}
 		}
 		f.name, f.versions = "", nil
 		w.WriteHeader(204)
@@ -212,6 +220,8 @@ data "ferentin_managed_skill_versions" "s" {
 					resource.TestCheckResourceAttr(addr, "version_number", "1"),
 					resource.TestCheckResourceAttr(addr, "status", "draft"),
 					resource.TestCheckResourceAttr(addr, "file_count", "2"),
+					resource.TestCheckResourceAttr(addr, "files.#", "2"),
+					resource.TestCheckResourceAttr(addr, "files.1", "scripts/run.sh"),
 					fake.check(func() error {
 						if fake.uploads[0]["note"] != "first" || fake.uploads[0]["skillId"] != nil {
 							return fmt.Errorf("first upload sent %v", fake.uploads[0])
@@ -283,6 +293,67 @@ data "ferentin_managed_skill_versions" "s" {
 	})
 }
 
+// Replacing a skill devices have would remove its assignment and then fail to
+// delete it, so the plan refuses the new name before anything is written.
+func TestManagedSkill_RenameRefusedOnceInUse(t *testing.T) {
+	for name, use := range map[string]func(*fakeSkills){
+		"approved, then edited": func(f *fakeSkills) {
+			// The latest version is a draft: an older approved one still counts.
+			f.versions[0]["status"] = "approved"
+			f.versions = append(f.versions, map[string]any{"id": fakeSkillVersionID(2), "skillId": fakeSkillID,
+				"skillName": f.name, "versionNumber": 2, "status": "draft", "contentSha256": "other"})
+		},
+		"published": func(f *fakeSkills) { f.status = "published" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake := &fakeSkills{}
+			block := hermeticProvider(t, fake)
+			dir := writeSkill(t, map[string]string{"SKILL.md": testSkillMd})
+			md := filepath.Join(dir, "SKILL.md")
+			cfg := block + fmt.Sprintf(`
+resource "ferentin_managed_skill" "s" {
+  source_dir = %q
+}
+resource "ferentin_managed_skill_assignment" "a" {
+  skill_id         = ferentin_managed_skill.s.skill_id
+  agents           = ["codex"]
+  device_group_ids = [%q]
+}
+`, dir, fakeDeviceGroupID)
+			writes := 0
+			resource.UnitTest(t, resource.TestCase{
+				ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+				Steps: []resource.TestStep{
+					{Config: cfg},
+					{
+						PreConfig: func() {
+							fake.mu.Lock()
+							defer fake.mu.Unlock()
+							use(fake)
+							writes = len(fake.writes)
+							writeFile(t, md, strings.Replace(testSkillMd, "release-notes", "changelog", 1))
+						},
+						Config:      cfg,
+						ExpectError: regexp.MustCompile(`(?s)would take it off\s+devices.*rename it safely`),
+					},
+					{ // The old name again: nothing was written, and nothing is lost.
+						PreConfig: func() {
+							fake.mu.Lock()
+							defer fake.mu.Unlock()
+							if len(fake.writes) != writes || fake.assignment == nil {
+								t.Errorf("the refused rename wrote %v", fake.writes[writes:])
+							}
+							fake.status, fake.versions[0]["status"] = "", "draft" // so the test can clean up
+							writeFile(t, md, testSkillMd)
+						},
+						Config: cfg,
+					},
+				},
+			})
+		})
+	}
+}
+
 // An upload under an existing name would quietly add a version to a skill
 // someone else made. Importing it is the way in, and uploads nothing when the
 // files are the same.
@@ -308,6 +379,7 @@ func TestManagedSkill_ExistingNameNeedsImport(t *testing.T) {
 					if len(fake.uploads) != 0 {
 						return fmt.Errorf("import uploaded %d versions", len(fake.uploads))
 					}
+					fake.versions[0]["status"] = "draft" // so the test can clean up
 					return nil
 				}))},
 		},

@@ -6,10 +6,12 @@ import (
 	"fmt"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/listplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
@@ -53,6 +55,7 @@ type ManagedSkillResourceModel struct {
 	ScanState           types.String `tfsdk:"scan_state"`
 	ScanSeverity        types.String `tfsdk:"scan_severity"`
 	AllowedTools        types.List   `tfsdk:"allowed_tools"`
+	Files               types.List   `tfsdk:"files"`
 	FileCount           types.Int64  `tfsdk:"file_count"`
 	UploadedBy          types.String `tfsdk:"uploaded_by"`
 	CreatedAt           types.String `tfsdk:"created_at"`
@@ -83,13 +86,19 @@ func (r *ManagedSkillResource) Schema(_ context.Context, _ resource.SchemaReques
 			"**Approval stays with a person.** A new version is a `draft` and reaches no device until someone " +
 			"approves it in the admin console. The platform refuses an approval from whoever uploaded the " +
 			"version, so Terraform cannot give it. Until then, devices keep the last approved version.\n\n" +
-			"**What is uploaded.** Every regular file in the folder, with its executable bit. `.git`, " +
-			"`.DS_Store`, `__MACOSX` and empty folders are left out; a symbolic link is refused. Up to 2,048 " +
+			"**What is uploaded.** Every regular file in the folder, with its executable bit, whether " +
+			"or not git ignores it: check `files` in the plan. `.git`, `.DS_Store`, `__MACOSX`, `__pycache__` and " +
+			"empty folders are left out. A symbolic link is refused, and so is a `.env` file (`.env`, `.envrc`, " +
+			"`.env.local`, but not `.env.example`). Up to 2,048 " +
 			"files and folders, 16 MiB a file and 32 MiB in all. Windows has no executable bit, so run applies " +
 			"for a skill with scripts from macOS or Linux: from Windows the same files are another version.\n\n" +
+			"**Renaming.** Changing `name` in `SKILL.md` makes another skill, so the old one would be deleted and " +
+			"its assignments removed from devices before the new one is approved. The plan refuses this once the " +
+			"skill has an approved version. Instead, add a second `ferentin_managed_skill` for the new name, get it " +
+			"approved, move the assignments to it, and then remove the old resource.\n\n" +
 			"~> **Destroy deletes the skill**, with all its versions and their review record. The platform " +
-			"refuses while the skill is assigned to a device group, and refuses to delete a skill that has an " +
-			"approved version unless the client also holds `skills:publish`.\n\n" +
+			"refuses while the skill is assigned to a device group, and refuses to delete a skill that is " +
+			"published or has an approved version unless the client also holds `skills:publish`.\n\n" +
 			"Needs `skills:r` and `skills:rw`." + managedSkillsScopeNote + "\n\n" +
 			"## Import\n\n" +
 			"```\n" +
@@ -117,7 +126,8 @@ func (r *ManagedSkillResource) Schema(_ context.Context, _ resource.SchemaReques
 			},
 			"name": schema.StringAttribute{
 				MarkdownDescription: "The skill's name: the `name` in `SKILL.md`, and the folder devices install " +
-					"it into. Changing it in `SKILL.md` replaces the skill.",
+					"it into. Changing it in `SKILL.md` replaces the skill. The plan refuses " +
+					"that once the skill has an approved version or is published; see Renaming above.",
 				Computed: true, PlanModifiers: keep,
 			},
 			"content_sha256": schema.StringAttribute{
@@ -159,6 +169,12 @@ func (r *ManagedSkillResource) Schema(_ context.Context, _ resource.SchemaReques
 					"on every device it is installed on. Null when it has none.",
 				Computed: true, ElementType: types.StringType,
 			},
+			"files": schema.ListAttribute{
+				MarkdownDescription: "The files in the folder, so that a plan shows what an upload would put on " +
+					"devices.",
+				Computed: true, ElementType: types.StringType,
+				PlanModifiers: []planmodifier.List{listplanmodifier.UseStateForUnknown()},
+			},
 			"file_count":  schema.Int64Attribute{Computed: true},
 			"uploaded_by": schema.StringAttribute{Computed: true},
 			"created_at": schema.StringAttribute{Computed: true,
@@ -180,7 +196,10 @@ func (r *ManagedSkillResource) ModifyPlan(ctx context.Context, req resource.Modi
 	}
 	if req.Plan.Raw.IsNull() {
 		resp.Diagnostics.AddWarning(fmt.Sprintf("Destroying managed skill %q deletes all its versions", state.Name.ValueString()),
-			"Every version and its review record is deleted, including versions uploaded outside Terraform.")
+			"Every version and its review record is deleted, including versions uploaded outside Terraform. Its "+
+				"assignments in this configuration are removed from devices first. If the skill is published or has "+
+				"an approved version and the provider's client lacks `skills:publish`, the platform then refuses to "+
+				"delete the skill itself.")
 		return
 	}
 	var dir types.String
@@ -189,7 +208,7 @@ func (r *ManagedSkillResource) ModifyPlan(ctx context.Context, req resource.Modi
 		return
 	}
 
-	name, digest := types.StringUnknown(), types.StringUnknown()
+	name, digest, files := types.StringUnknown(), types.StringUnknown(), types.ListUnknown(types.StringType)
 	if !dir.IsUnknown() {
 		tree, err := readSkillTree(dir.ValueString())
 		if err != nil {
@@ -197,17 +216,24 @@ func (r *ManagedSkillResource) ModifyPlan(ctx context.Context, req resource.Modi
 			return
 		}
 		name, digest = types.StringValue(tree.name), types.StringValue(tree.digest)
+		paths := tree.paths()
+		files = stringSliceToList(&paths)
 	}
 	set := func(attr string, v any) {
 		resp.Diagnostics.Append(resp.Plan.SetAttribute(ctx, path.Root(attr), v)...)
 	}
 	set("name", name)
 	set("content_sha256", digest)
+	set("files", files)
 	if !exists {
 		return
 	}
 	// A skill with no versions has no name in state yet; it gets one in place.
 	if !name.IsUnknown() && !state.Name.IsNull() && !name.Equal(state.Name) {
+		r.refuseUnsafeRename(ctx, state, name.ValueString(), &resp.Diagnostics)
+		if resp.Diagnostics.HasError() {
+			return
+		}
 		resp.RequiresReplace = append(resp.RequiresReplace, path.Root("name"))
 	}
 	if digest.Equal(state.ContentSHA256) {
@@ -232,6 +258,53 @@ func (r *ManagedSkillResource) ModifyPlan(ctx context.Context, req resource.Modi
 	set("created_at", types.StringUnknown())
 }
 
+// refuseUnsafeRename stops a new name in SKILL.md from replacing a skill that
+// devices may have. Terraform would remove the assignments, then delete the
+// skill, which the platform refuses with 403 for a client without
+// skills:publish, so the apply would stop with the skill off every device. A
+// client that may delete it still leaves devices without the skill until a
+// person approves the new one.
+func (r *ManagedSkillResource) refuseUnsafeRename(ctx context.Context, state ManagedSkillResourceModel, newName string, diags *diag.Diagnostics) {
+	if r.sdk == nil {
+		return
+	}
+	tenantID, skillID := r.resolveTenant(state.TenantID), state.SkillID.ValueString()
+	versions, err := r.sdk.ManagedSkills().ListVersions(ctx, tenantID, skillID)
+	if err != nil {
+		addSkillsError(diags, "Failed to check whether the skill can be renamed", "skills:r", err)
+		return
+	}
+	reason := ""
+	for _, v := range versions {
+		if v.Status != nil && *v.Status == skillStatusApproved {
+			reason = "has an approved version"
+		}
+	}
+	if reason == "" {
+		skills, err := r.sdk.ManagedSkills().ListSkills(ctx, tenantID)
+		if err != nil {
+			addSkillsError(diags, "Failed to check whether the skill can be renamed", "skills:r", err)
+			return
+		}
+		for _, s := range skills {
+			if s.Id != nil && s.Id.String() == skillID && s.Status != nil && *s.Status == "published" {
+				reason = "is published"
+			}
+		}
+	}
+	if reason == "" {
+		return
+	}
+	diags.AddAttributeError(path.Root("source_dir"),
+		fmt.Sprintf("Renaming managed skill %q to %q would take it off devices", state.Name.ValueString(), newName),
+		"The skill "+reason+". A new name in SKILL.md is another skill, so Terraform would remove this one's "+
+			"assignments and delete it before anyone can approve the new one.\n\nTo rename it safely:\n"+
+			"  1. Put the old name back here.\n"+
+			"  2. Add a second ferentin_managed_skill, with its own folder, for the new name, and have it approved.\n"+
+			"  3. Point the assignments at the new skill.\n"+
+			"  4. Remove this resource.")
+}
+
 func (r *ManagedSkillResource) Create(ctx context.Context, req resource.CreateRequest, resp *resource.CreateResponse) {
 	var plan ManagedSkillResourceModel
 	resp.Diagnostics.Append(req.Plan.Get(ctx, &plan)...)
@@ -243,6 +316,8 @@ func (r *ManagedSkillResource) Create(ctx context.Context, req resource.CreateRe
 	if !ok {
 		return
 	}
+	paths := tree.paths()
+	plan.Files = stringSliceToList(&paths)
 
 	// An upload under a name the tenant already has would add a version to that
 	// skill, whoever made it, so taking one over has to be an import.
@@ -263,6 +338,14 @@ func (r *ManagedSkillResource) Create(ctx context.Context, req resource.CreateRe
 	v, err := r.sdk.ManagedSkills().Upload(ctx, tenantID, adminapi.ManagedSkillUpload{
 		Files: tree.uploadFiles(), Note: stringPtrOrNil(plan.Note),
 	})
+	if errors.Is(err, adminapi.ErrConflict) {
+		// The name was free a moment ago. Whose upload took it is not knowable
+		// here: another client's, or this one's, saved though its answer was a 5xx.
+		resp.Diagnostics.AddError(fmt.Sprintf("Managed skill %q was uploaded during this apply", tree.name),
+			"The platform already holds these files, from this apply or from another client. Check the skill in the "+
+				"admin console, then import it (data.ferentin_managed_skills lists its import_id).\n\nDetails: "+err.Error())
+		return
+	}
 	if err != nil {
 		addSkillsError(&resp.Diagnostics, "Failed to upload managed skill", "skills:rw", err)
 		return
@@ -323,6 +406,8 @@ func (r *ManagedSkillResource) Update(ctx context.Context, req resource.UpdateRe
 	if !ok {
 		return
 	}
+	paths := tree.paths()
+	plan.Files = stringSliceToList(&paths)
 
 	// Set when the platform refused the upload because a version already holds
 	// exactly these files; the resource then follows that version.
@@ -406,7 +491,8 @@ func (r *ManagedSkillResource) Delete(ctx context.Context, req resource.DeleteRe
 				"admin console.\n\nDetails: "+err.Error())
 	case errors.Is(err, adminapi.ErrForbidden):
 		resp.Diagnostics.AddError("Failed to delete managed skill — insufficient permissions",
-			"Deleting a skill needs `skills:rw`, and also `skills:publish` once it has an approved version. "+
+			"Deleting a skill needs `skills:rw`, and also `skills:publish` once it is published or has an "+
+				"approved version. "+
 				"Delete it in the admin console, or drop it from state with `terraform state rm`.\n\nDetails: "+
 				err.Error())
 	default:
@@ -470,6 +556,7 @@ func managedSkillToModel(tenantID string, prior ManagedSkillResourceModel, v *ad
 		TenantID:            types.StringValue(tenantID),
 		SkillID:             prior.SkillID,
 		SourceDir:           prior.SourceDir,
+		Files:               prior.Files,
 		Note:                prior.Note,
 		Name:                strPtrToTF(v.SkillName),
 		ContentSHA256:       strPtrToTF(v.ContentSha256),

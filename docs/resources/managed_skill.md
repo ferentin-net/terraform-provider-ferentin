@@ -6,8 +6,9 @@ description: |-
   An agent skill your organization distributes to managed devices, uploaded from a folder that holds SKILL.md. Ferentin scans each version, a person approves it, and ferentin_managed_skill_assignment sends it to device groups, where the endpoint installs it into Claude Code and Codex.
   Versions. A version never changes. When a file in the folder changes, the plan shows a new content_sha256 and the apply uploads the next version. A folder that goes back to the files of an earlier version is not uploaded again; the resource follows that earlier version.
   Approval stays with a person. A new version is a draft and reaches no device until someone approves it in the admin console. The platform refuses an approval from whoever uploaded the version, so Terraform cannot give it. Until then, devices keep the last approved version.
-  What is uploaded. Every regular file in the folder, with its executable bit. .git, .DS_Store, __MACOSX and empty folders are left out; a symbolic link is refused. Up to 2,048 files and folders, 16 MiB a file and 32 MiB in all. Windows has no executable bit, so run applies for a skill with scripts from macOS or Linux: from Windows the same files are another version.
-  ~> Destroy deletes the skill, with all its versions and their review record. The platform refuses while the skill is assigned to a device group, and refuses to delete a skill that has an approved version unless the client also holds skills:publish.
+  What is uploaded. Every regular file in the folder, with its executable bit, whether or not git ignores it: check files in the plan. .git, .DS_Store, __MACOSX, __pycache__ and empty folders are left out. A symbolic link is refused, and so is a .env file (.env, .envrc, .env.local, but not .env.example). Up to 2,048 files and folders, 16 MiB a file and 32 MiB in all. Windows has no executable bit, so run applies for a skill with scripts from macOS or Linux: from Windows the same files are another version.
+  Renaming. Changing name in SKILL.md makes another skill, so the old one would be deleted and its assignments removed from devices before the new one is approved. The plan refuses this once the skill has an approved version. Instead, add a second ferentin_managed_skill for the new name, get it approved, move the assignments to it, and then remove the old resource.
+  ~> Destroy deletes the skill, with all its versions and their review record. The platform refuses while the skill is assigned to a device group, and refuses to delete a skill that is published or has an approved version unless the client also holds skills:publish.
   Needs skills:r and skills:rw.
   ~> The platform's built-in ferentin.iac.* roles do not hold the skills:* scopes, so a service account that has only those roles is refused with 403. A tenant administrator holds them. The tenant must also have the skills feature on.
   Import
@@ -25,9 +26,11 @@ An agent skill your organization distributes to managed devices, uploaded from a
 
 **Approval stays with a person.** A new version is a `draft` and reaches no device until someone approves it in the admin console. The platform refuses an approval from whoever uploaded the version, so Terraform cannot give it. Until then, devices keep the last approved version.
 
-**What is uploaded.** Every regular file in the folder, with its executable bit. `.git`, `.DS_Store`, `__MACOSX` and empty folders are left out; a symbolic link is refused. Up to 2,048 files and folders, 16 MiB a file and 32 MiB in all. Windows has no executable bit, so run applies for a skill with scripts from macOS or Linux: from Windows the same files are another version.
+**What is uploaded.** Every regular file in the folder, with its executable bit, whether or not git ignores it: check `files` in the plan. `.git`, `.DS_Store`, `__MACOSX`, `__pycache__` and empty folders are left out. A symbolic link is refused, and so is a `.env` file (`.env`, `.envrc`, `.env.local`, but not `.env.example`). Up to 2,048 files and folders, 16 MiB a file and 32 MiB in all. Windows has no executable bit, so run applies for a skill with scripts from macOS or Linux: from Windows the same files are another version.
 
-~> **Destroy deletes the skill**, with all its versions and their review record. The platform refuses while the skill is assigned to a device group, and refuses to delete a skill that has an approved version unless the client also holds `skills:publish`.
+**Renaming.** Changing `name` in `SKILL.md` makes another skill, so the old one would be deleted and its assignments removed from devices before the new one is approved. The plan refuses this once the skill has an approved version. Instead, add a second `ferentin_managed_skill` for the new name, get it approved, move the assignments to it, and then remove the old resource.
+
+~> **Destroy deletes the skill**, with all its versions and their review record. The platform refuses while the skill is assigned to a device group, and refuses to delete a skill that is published or has an approved version unless the client also holds `skills:publish`.
 
 Needs `skills:r` and `skills:rw`.
 
@@ -87,9 +90,10 @@ output "release_notes_review" {
 - `content_sha256` (String) Digest of the folder's files, paths and executable bits. The same value identifies an installed copy in the device inventory.
 - `created_at` (String) When the version was uploaded (RFC 3339).
 - `file_count` (Number)
+- `files` (List of String) The files in the folder, so that a plan shows what an upload would put on devices.
 - `id` (String) `<tenant_id>/<skill_id>`.
 - `latest_version_number` (Number) Number of the skill's newest version. Higher than `version_number` when someone uploaded a version outside Terraform, or the folder went back to earlier files.
-- `name` (String) The skill's name: the `name` in `SKILL.md`, and the folder devices install it into. Changing it in `SKILL.md` replaces the skill.
+- `name` (String) The skill's name: the `name` in `SKILL.md`, and the folder devices install it into. Changing it in `SKILL.md` replaces the skill. The plan refuses that once the skill has an approved version or is published; see Renaming above.
 - `scan_severity` (String) Worst finding of a complete scan: `none`, `low`, `medium` or `high`.
 - `scan_state` (String) `pending`, `running`, `complete` or `error`.
 - `skill_id` (String) UUID of the skill, which `ferentin_managed_skill_assignment` takes.

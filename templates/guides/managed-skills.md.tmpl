@@ -19,7 +19,7 @@ Keep your organization's agent skills in a repository and let Terraform upload e
 ## Before you start
 
 - The tenant has the skills feature on.
-- The provider signs in as a principal that holds `skills:r`, `skills:rw` and `skills:distribute`. A tenant administrator does. The built-in `ferentin.iac.*` roles do not, so a service account with only those roles is refused with 403. Whoever uploads a version cannot approve it, so have someone else review.
+- The provider signs in as a principal that holds `skills:r`, `skills:rw` and `skills:distribute`. A tenant administrator does. The built-in `ferentin.iac.*` roles do not, so a service account with only those roles is refused with 403. Whoever uploads a version cannot approve it, so have someone else review. Deleting a skill that is published or has an approved version also needs `skills:publish`. Without it, `terraform destroy` removes the assignments and then fails on the skill.
 - Each skill is a folder with a `SKILL.md` at its top level, whose frontmatter has a `name` in lower-case words joined by hyphens.
 
 ## Upload and assign a skill
@@ -45,6 +45,17 @@ The first apply uploads version 1 as a draft and warns that it needs approval. T
 3. A reviewer approves the version in the admin console, which rolls it out to every assignment that has no `version_id`.
 
 There is no further apply after the approval. The next plan refreshes `status` and `resolved_version_number`.
+
+Every file in the folder is uploaded, including files that git ignores, so check `files` in the plan. A `.env` file fails the plan.
+
+## Rename a skill
+
+A new `name` in `SKILL.md` is another skill, with its own review. Once the old one has an approved version, the plan refuses the change, because devices would lose the skill until the new one is approved. Instead:
+
+1. Copy the folder, change `name` in the copy, and add a second `ferentin_managed_skill` for it.
+2. Apply, and have the new skill approved.
+3. Point the assignments' `skill_id` at the new skill and apply. Changing `skill_id` replaces the assignment.
+4. Remove the old resource. Its client needs `skills:publish`; otherwise delete the skill in the admin console and run `terraform state rm`.
 
 ## Go back to an earlier version
 

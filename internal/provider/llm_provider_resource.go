@@ -141,6 +141,11 @@ func (r *LLMProviderResource) ValidateConfig(ctx context.Context, req resource.V
 	if resp.Diagnostics.HasError() || providerType.IsUnknown() || authType.IsUnknown() {
 		return
 	}
+	if isVertexProvider(providerType.ValueString()) && strings.EqualFold(authType.ValueString(), "service_account_key") {
+		resp.Diagnostics.AddAttributeError(path.Root("auth_type"), "service_account_key does not work with Vertex AI",
+			"The platform accepts it but does not store the key, so the provider could never sign in to Google. Use "+
+				"workload_identity (with gcp_workload_identity_id) or attached_service_account.")
+	}
 	keyless := isVertexProvider(providerType.ValueString()) && authType.ValueString() == llmAuthWorkloadIdentity
 	if !isUnsetString(identity) && !keyless {
 		resp.Diagnostics.AddAttributeError(path.Root("gcp_workload_identity_id"), "gcp_workload_identity_id is not used here",
@@ -273,16 +278,16 @@ func (r *LLMProviderResource) Schema(_ context.Context, _ resource.SchemaRequest
 				MarkdownDescription: "Authentication method for this provider. The platform refuses one the " +
 					"provider type does not support:\n\n" +
 					"* most providers: `api_key`\n" +
-					"* `google-vertex` and `anthropic-vertex`: `service_account_key` (with `credentials`), " +
-					"`attached_service_account`, or `workload_identity` (keyless, with " +
-					"`gcp_workload_identity_id`). Vertex API keys are no longer accepted.\n" +
+					"* `google-vertex` and `anthropic-vertex`: `workload_identity` (keyless, with " +
+					"`gcp_workload_identity_id`) or `attached_service_account`. API keys are no longer accepted, " +
+					"and the platform does not store a service account key for Vertex AI.\n" +
 					"* `amazon-bedrock`: `IAM_INSTANCE_PROFILE`, `IAM_ROLE_ARN`, `IAM_ACCESS_KEY` or `API_KEY`",
 				Optional: true,
 				Computed: true,
 			},
 			"credentials": schema.StringAttribute{
 				MarkdownDescription: "Free-form credentials blob for auth types that aren't a single API key " +
-					"(e.g. GCP service-account JSON). **WriteOnly** — flows through but never enters state. " +
+					"(e.g. AWS access keys as JSON for Bedrock). **WriteOnly** — flows through but never enters state. " +
 					"Bump `credentials_wo_version` to force a re-send.",
 				Optional:  true,
 				WriteOnly: true,
@@ -809,6 +814,16 @@ func mergeProviderConfig(ctx context.Context, current *map[string]any, plan LLMP
 			out[key] = v.ValueString()
 		}
 	}
+	// A Vertex row's own auth_type label is left over from modes the platform
+	// has withdrawn. It refuses any request that carries the old "WIF" one, even
+	// one moving off it, and derives the label itself. Bedrock reads its label
+	// at call time, so there it stays.
+	if isVertexProvider(plan.ProviderType.ValueString()) {
+		switch plan.AuthType.ValueString() {
+		case llmAuthWorkloadIdentity, "attached_service_account":
+			delete(out, "auth_type")
+		}
+	}
 	mc := plan.ModelConstraints
 	if mc == nil {
 		delete(out, modelConstraintsKey)
@@ -850,8 +865,8 @@ func optionalUUID(v types.String) (*adminapi.UUID, error) {
 // out of the platform's provider_config JSONB. JSON unmarshaling lands the
 // inner map as map[string]interface{} and the `models` array as
 // []interface{}; we type-assert and coerce element-by-element back to
-// strings. When the server omits the section, carry forward the prior
-// model so Optional+Computed semantics hold.
+// strings. The prior model is kept only when the response has no
+// provider_config at all, or a section that cannot be read.
 func readModelConstraintsFromProviderConfig(
 	pc *map[string]interface{},
 	prior *LLMModelConstraintsModel,
@@ -859,9 +874,12 @@ func readModelConstraintsFromProviderConfig(
 	if pc == nil {
 		return prior
 	}
-	rawMC, ok := (*pc)["model_constraints"]
-	if !ok {
-		return prior
+	// The platform returns the whole map, so a missing key means nobody is
+	// restricting the models. Reading it as the prior value would hide that
+	// someone removed the restriction.
+	rawMC, ok := (*pc)[modelConstraintsKey]
+	if !ok || rawMC == nil {
+		return nil
 	}
 	mc, ok := rawMC.(map[string]interface{})
 	if !ok {

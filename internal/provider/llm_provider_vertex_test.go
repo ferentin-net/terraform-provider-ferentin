@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
 
@@ -81,6 +82,8 @@ func TestLLMProvider_VertexWorkloadIdentity(t *testing.T) {
   google_project_id        = "acme-prod"
   google_location          = "global"
 `
+	constrained := cfg(strings.Replace(keyless, `"global"`, `"us-central1"`, 1) +
+		"  model_constraints = {\n    mode   = \"allowlist\"\n    models = [\"gemini-x\"]\n  }\n")
 	addr := "ferentin_llm_provider.v"
 	resource.UnitTest(t, resource.TestCase{
 		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
@@ -110,13 +113,26 @@ func TestLLMProvider_VertexWorkloadIdentity(t *testing.T) {
 				}),
 			},
 			{ // One key changed: the others stay, managed or not.
-				Config: cfg(strings.Replace(keyless, `"global"`, `"us-central1"`, 1) +
-					"  model_constraints = {\n    mode   = \"allowlist\"\n    models = [\"gemini-x\"]\n  }\n"),
+				Config: constrained,
 				Check: fake.check(func(_, row map[string]any) error {
 					pc := row["provider_config"].(map[string]any)
 					if pc["console_only"] != "kept" || pc["google_project_id"] != "acme-prod" ||
 						pc["google_location"] != "us-central1" || pc["model_constraints"] == nil {
 						return fmt.Errorf("provider_config = %v", pc)
+					}
+					return nil
+				}),
+			},
+			{ // The restriction removed in the console comes back.
+				PreConfig: func() {
+					fake.mu.Lock()
+					defer fake.mu.Unlock()
+					delete(fake.row["provider_config"].(map[string]any), "model_constraints")
+				},
+				Config: constrained,
+				Check: fake.check(func(_, row map[string]any) error {
+					if row["provider_config"].(map[string]any)["model_constraints"] == nil {
+						return fmt.Errorf("model_constraints not restored: %v", row)
 					}
 					return nil
 				}),
@@ -150,6 +166,9 @@ func TestLLMProvider_VertexPlanTimeRules(t *testing.T) {
   google_project_id = "p"
   google_location = "global"
   ` + id, `api_key is not used`},
+		"a service account key": {`provider_type = "google-vertex"
+  auth_type = "service_account_key"
+  credentials = "{}"`, `service_account_key does not work`},
 		"another provider": {`provider_type = "anthropic"
   auth_type = "api_key"
   ` + id, `gcp_workload_identity_id is not used here`},
@@ -179,6 +198,28 @@ func TestMergeProviderConfig_KeepsUnmanagedKeys(t *testing.T) {
 	}
 	if stored["model_constraints"] == nil {
 		t.Error("merge edited the map it was given")
+	}
+}
+
+// The platform refuses a Vertex request that carries the withdrawn "WIF"
+// label; Bedrock reads its label at call time, so losing it breaks the row.
+func TestMergeProviderConfig_AuthTypeLabel(t *testing.T) {
+	for _, tc := range []struct {
+		provider, auth, label string
+		kept                  bool
+	}{
+		{"google-vertex", "workload_identity", "WIF", false},
+		{"anthropic-vertex", "attached_service_account", "WIF", false},
+		{"amazon-bedrock", "", "IAM_ROLE_ARN", true},
+	} {
+		got, err := mergeProviderConfig(t.Context(), &map[string]any{"auth_type": tc.label},
+			LLMProviderResourceModel{ProviderType: types.StringValue(tc.provider), AuthType: types.StringValue(tc.auth)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (got["auth_type"] != nil) != tc.kept {
+			t.Errorf("%s %s: merged = %v", tc.provider, tc.auth, got)
+		}
 	}
 }
 

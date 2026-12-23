@@ -28,6 +28,11 @@ const (
 	skillMaxPathBytes = 255
 	skillMaxDepth     = 16
 	skillMdFile       = "SKILL.md"
+
+	// The platform stores a version as a ustar archive: a path's last part goes
+	// in a 100-byte field and the folders above it in a 155-byte one.
+	skillMaxNameBytes   = 100
+	skillMaxPrefixBytes = 155
 )
 
 var (
@@ -52,8 +57,10 @@ type skillFile struct {
 // the devices compute for it.
 //
 // Left out: .git, .DS_Store and __MACOSX (the platform drops the last two from
-// a zip as well), and empty folders, which git does not carry, so that the same
-// commit has the same digest in every checkout.
+// a zip as well), __pycache__, and empty folders, which git does not carry, so
+// that the same commit has the same digest in every checkout. A .env file is
+// refused rather than left out: skipping it silently would hide that a secret
+// sits in a folder meant for every device.
 func readSkillTree(dir string) (*skillTree, error) {
 	root, err := filepath.EvalSymlinks(dir)
 	if err != nil {
@@ -77,7 +84,7 @@ func readSkillTree(dir string) (*skillTree, error) {
 			return nil
 		}
 		switch d.Name() {
-		case ".git", "__MACOSX":
+		case ".git", "__MACOSX", "__pycache__":
 			if d.IsDir() {
 				return filepath.SkipDir
 			}
@@ -95,6 +102,10 @@ func readSkillTree(dir string) (*skillTree, error) {
 		}
 		if !d.Type().IsRegular() {
 			return fmt.Errorf("%q is a link or a special file; a skill holds only regular files and folders", rel)
+		}
+		if isEnvFile(d.Name()) {
+			return fmt.Errorf("%q looks like a file of secrets, and every file here is installed on devices. "+
+				"Move it out of the skill folder", rel)
 		}
 		if err := checkSkillPath(rel); err != nil {
 			return err
@@ -139,6 +150,31 @@ func readSkillTree(dir string) (*skillTree, error) {
 		return nil, err
 	}
 	return t, nil
+}
+
+// isEnvFile matches .env, .envrc, .env.local and the like, but not the
+// templates people commit on purpose.
+func isEnvFile(name string) bool {
+	lower := strings.ToLower(name)
+	switch lower {
+	case ".env.example", ".env.sample", ".env.template":
+		return false
+	}
+	return lower == ".env" || lower == ".envrc" || strings.HasPrefix(lower, ".env.")
+}
+
+// fitsArchive reports whether the platform can store the path, which for a
+// folder ends in a slash.
+func fitsArchive(p string) bool {
+	if len(p) <= skillMaxNameBytes {
+		return true
+	}
+	for i := min(skillMaxPrefixBytes, len(p)-1); i > 0; i-- {
+		if rest := len(p) - i - 1; p[i] == '/' && rest > 0 && rest <= skillMaxNameBytes {
+			return true
+		}
+	}
+	return false
 }
 
 func checkSkillPath(rel string) error {
@@ -194,7 +230,15 @@ func skillDigest(files []skillFile) (string, error) {
 		return "", fmt.Errorf("the skill has more than %d files and folders", skillMaxEntries)
 	}
 	paths := make([]string, 0, len(entries))
-	for p := range entries {
+	for p, f := range entries {
+		stored := p
+		if f == nil {
+			stored += "/"
+		}
+		if !fitsArchive(stored) {
+			return "", fmt.Errorf("%q is too long to store: its last part may be at most %d bytes and the "+
+				"folders above it at most %d", p, skillMaxNameBytes, skillMaxPrefixBytes)
+		}
 		paths = append(paths, p)
 	}
 	sort.Strings(paths)
@@ -242,6 +286,16 @@ func skillNameFrom(skillMd []byte) (string, error) {
 			"in words separated by single hyphens", meta.Name)
 	}
 	return meta.Name, nil
+}
+
+// paths lists the files, sorted, for the plan to show.
+func (t *skillTree) paths() []string {
+	out := make([]string, 0, len(t.files))
+	for _, f := range t.files {
+		out = append(out, f.path)
+	}
+	sort.Strings(out)
+	return out
 }
 
 func (t *skillTree) uploadFiles() *[]adminapi.ManagedSkillUploadFile {

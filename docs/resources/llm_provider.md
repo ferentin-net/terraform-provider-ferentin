@@ -134,10 +134,10 @@ resource "ferentin_llm_provider" "vertex" {
 - `auth_type` (String) Authentication method for this provider. The platform refuses one the provider type does not support:
 
 * most providers: `api_key`
-* `google-vertex` and `anthropic-vertex`: `service_account_key` (with `credentials`), `attached_service_account`, or `workload_identity` (keyless, with `gcp_workload_identity_id`). Vertex API keys are no longer accepted.
+* `google-vertex` and `anthropic-vertex`: `workload_identity` (keyless, with `gcp_workload_identity_id`) or `attached_service_account`. API keys are no longer accepted, and the platform does not store a service account key for Vertex AI.
 * `amazon-bedrock`: `IAM_INSTANCE_PROFILE`, `IAM_ROLE_ARN`, `IAM_ACCESS_KEY` or `API_KEY`
 - `aws_region` (String) AWS region (Bedrock / IAM flows).
-- `credentials` (String, Sensitive, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) Free-form credentials blob for auth types that aren't a single API key (e.g. GCP service-account JSON). **WriteOnly** — flows through but never enters state. Bump `credentials_wo_version` to force a re-send.
+- `credentials` (String, Sensitive, [Write-only](https://developer.hashicorp.com/terraform/language/resources/ephemeral#write-only-arguments)) Free-form credentials blob for auth types that aren't a single API key (e.g. AWS access keys as JSON for Bedrock). **WriteOnly** — flows through but never enters state. Bump `credentials_wo_version` to force a re-send.
 - `credentials_wo_version` (Number) Companion to write-only `credentials`. Bump to force re-send.
 - `description` (String) Optional description.
 - `display_name` (String) Display name shown in the admin console.
