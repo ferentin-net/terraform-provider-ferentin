@@ -29,8 +29,8 @@ terraform {
 
 provider "ferentin" {
   # endpoint + tenant_id auto-default. See the root README for auth options.
-  # Needs `policy:rw`: for MCP policies that name device targets, the routes
-  # and the posture.
+  # Needs `policy:rw`, for MCP policies that name device targets, the routes
+  # and the posture, and `mcp:servers:rw`, for the local servers.
   profile = var.profile
 }
 
@@ -97,6 +97,27 @@ resource "ferentin_mcp_local_server" "approved" {
 
   display_name  = each.value.display_name
   argv_template = each.value.argv_template
+}
+
+# The hosts an approved local server may connect to. "report" drops nothing and
+# records what "enforce" would drop. Destroying a limit goes back to what the
+# server inherits from a related server or its catalog entry.
+resource "ferentin_mcp_local_server_network" "approved" {
+  for_each = { for k, s in var.approved_local_servers : k => s.network if s.network != null }
+
+  server_id = ferentin_mcp_local_server.approved[each.key].server_id
+  mode      = each.value.mode
+  hosts     = each.value.hosts
+}
+
+# The files an approved local server may use, enforced by a sandbox.
+resource "ferentin_mcp_local_server_containment" "approved" {
+  for_each = { for k, s in var.approved_local_servers : k => s.containment if s.containment != null }
+
+  server_id = ferentin_mcp_local_server.approved[each.key].server_id
+  mode      = each.value.mode
+  read      = each.value.read
+  write     = each.value.write
 }
 
 # The tenant-default posture row, which every device resolves through. Only one

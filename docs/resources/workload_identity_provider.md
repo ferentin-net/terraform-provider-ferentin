@@ -4,6 +4,7 @@ page_title: "ferentin_workload_identity_provider Resource - Ferentin"
 subcategory: ""
 description: |-
   Inbound trust configuration for accepting workload identity tokens from a customer's cloud (AWS / GCP / Azure / OCI / generic OIDC / GitHub / Cursor Cloud Agents). Workloads in that cloud authenticate to Ferentin without a pre-provisioned client_secret by presenting their cloud-issued JWT, which Ferentin validates against this trust config.
+  Two active providers may trust the same issuer only when their expected_audiences do not overlap and neither accepts Workload Authorization Grants; the platform refuses the second with 409 otherwise. Deleting a provider that a client or connection still uses is refused with 409, naming what uses it.
   This resource doesn't use optimistic concurrency (no version field); Update / Delete are last-write-wins.
   Import
   Existing providers can be imported using <tenant_id>/<provider_id>:
@@ -14,6 +15,8 @@ description: |-
 # ferentin_workload_identity_provider (Resource)
 
 Inbound trust configuration for accepting workload identity tokens from a customer's cloud (AWS / GCP / Azure / OCI / generic OIDC / GitHub / Cursor Cloud Agents). Workloads in that cloud authenticate to Ferentin without a pre-provisioned client_secret by presenting their cloud-issued JWT, which Ferentin validates against this trust config.
+
+Two active providers may trust the same issuer only when their `expected_audiences` do not overlap and neither accepts Workload Authorization Grants; the platform refuses the second with 409 otherwise. Deleting a provider that a client or connection still uses is refused with 409, naming what uses it.
 
 This resource doesn't use optimistic concurrency (no `version` field); Update / Delete are last-write-wins.
 

@@ -291,7 +291,10 @@ func (r *EndpointPolicySettingsResource) Schema(_ context.Context, _ resource.Sc
 			},
 			"unapproved_agent_action": schema.StringAttribute{
 				MarkdownDescription: "What the agent does about a catalogued AI agent found on a device that is " +
-					"not approved: `report_only` (report it) or `block`. Omit to keep the current value " +
+					"not approved: `report_only` (report it) or `block` (turn off its local MCP servers). A " +
+					"default of `block` never stops an agent from starting; only a " +
+					"`ferentin_endpoint_agent_approval` with `action = \"block\"` does, from endpoint agent " +
+					"1.6.76. Omit to keep the current value " +
 					"(`report_only` on a new row).",
 				Optional:      true,
 				Computed:      true,

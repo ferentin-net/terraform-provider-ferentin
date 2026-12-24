@@ -86,7 +86,7 @@ func TestEndpointAgentApprovalModifyPlan(t *testing.T) {
 
 	t.Run("destroying an approval warns", func(t *testing.T) {
 		resp := run(state(map[string]tftypes.Value{"action": tftypes.NewValue(tftypes.String, "report_only")}), nullPlan)
-		if w := resp.Diagnostics.Warnings(); len(w) != 1 || !strings.Contains(w[0].Detail(), "DENIES") {
+		if w := resp.Diagnostics.Warnings(); len(w) != 1 || !strings.Contains(w[0].Detail(), "TURNS OFF") {
 			t.Errorf("want the deny-on-destroy warning, got %v", w)
 		}
 	})

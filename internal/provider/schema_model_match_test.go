@@ -28,6 +28,13 @@ func TestSchemaMatchesModel(t *testing.T) {
 		"device_group":              {NewDeviceGroupResource(), &DeviceGroupResourceModel{}},
 		"usage_policy":              {NewUsagePolicyResource(), &UsagePolicyResourceModel{}},
 		"mcp_route":                 {NewMCPRouteResource(), &MCPRouteResourceModel{}},
+		"llm_provider":              {NewLLMProviderResource(), &LLMProviderResourceModel{}},
+		"gcp_workload_identity":     {NewGCPWorkloadIdentityResource(), &GCPWorkloadIdentityResourceModel{}},
+		"managed_skill":             {NewManagedSkillResource(), &ManagedSkillResourceModel{}},
+		"managed_skill_assignment":  {NewManagedSkillAssignmentResource(), &ManagedSkillAssignmentResourceModel{}},
+		"managed_skills_settings":   {NewManagedSkillsSettingsResource(), &ManagedSkillsSettingsResourceModel{}},
+		"local_server_network":      {NewMCPLocalServerNetworkResource(), &MCPLocalServerNetworkResourceModel{}},
+		"local_server_containment":  {NewMCPLocalServerContainmentResource(), &MCPLocalServerContainmentResourceModel{}},
 	} {
 		resp := &resource.SchemaResponse{}
 		tc.res.Schema(ctx, resource.SchemaRequest{}, resp)

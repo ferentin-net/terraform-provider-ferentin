@@ -15,7 +15,7 @@ toolchain go1.27.5
 godebug x509sslcertoverrideplatform=0
 
 require (
-	github.com/ferentin-net/ferentin-cli-app v0.4.6-0.20261211012734-652394bca8a4
+	github.com/ferentin-net/ferentin-cli-app v0.4.6-0.20261223073143-41685736916e
 	github.com/google/uuid v1.6.0
 	github.com/hashicorp/terraform-plugin-docs v0.25.0
 	github.com/hashicorp/terraform-plugin-framework v1.19.0
@@ -25,6 +25,7 @@ require (
 	github.com/hashicorp/terraform-plugin-log v0.11.0
 	github.com/hashicorp/terraform-plugin-testing v1.16.0
 	github.com/oapi-codegen/runtime v1.10.0
+	go.yaml.in/yaml/v3 v3.0.6
 	golang.org/x/text v0.45.0
 )
 
@@ -101,7 +102,6 @@ require (
 	github.com/zalando/go-keyring v0.2.9 // indirect
 	github.com/zclconf/go-cty v1.20.1 // indirect
 	go.abhg.dev/goldmark/frontmatter v0.3.0 // indirect
-	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	golang.org/x/crypto v0.62.0 // indirect
 	golang.org/x/exp v0.0.0-20261221221335-b60be12c2001 // indirect
 	golang.org/x/mod v0.44.0 // indirect

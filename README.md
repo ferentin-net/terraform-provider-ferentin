@@ -166,7 +166,7 @@ authentication options.
 
 ## Resources & data sources
 
-The provider includes **25 resources and 22 data sources**. The
+The provider includes **30 resources and 24 data sources**. The
 [provider reference](docs/index.md#resources-and-data-sources) links every
 resource and data source, including its arguments, examples, and import format.
 
@@ -190,6 +190,7 @@ resource and data source, including its arguments, examples, and import format.
 | Protect prompts and tool data | [Endpoint data protection](examples/endpoint-data-protection/) | [Walkthrough](docs/guides/endpoint-data-protection.md) |
 | Connect Google Drive without a service account key | [Keyless Google Drive](examples/google-drive-keyless/) | [Walkthrough](docs/guides/google-drive-keyless.md) |
 | Limit AI agents to specific folders, channels, or records | [Data Access Controls](examples/data-access-controls/) | [Walkthrough](docs/guides/data-access-controls.md) |
+| Distribute agent skills to managed devices | [Managed skills](examples/managed-skills/) | [Walkthrough](docs/guides/managed-skills.md) |
 | Adopt existing console configuration | [Import existing endpoint policy](examples/endpoint-adopt-existing/) | [Walkthrough](docs/guides/endpoint-adopt-existing.md) |
 | Manage a device fleet | [Endpoint fleet](examples/endpoint-fleet/) | [Provider reference](docs/index.md) |
 

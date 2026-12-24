@@ -144,10 +144,9 @@ func skipIfForbidden(t *testing.T, scope string) resource.ErrorCheckFunc {
 		}
 		if strings.Contains(err.Error(), "insufficient permissions") ||
 			strings.Contains(err.Error(), "forbidden: admin-api 403") {
-			t.Skipf("principal cannot exercise %s in this tenant — the seeded "+
-				"ferentin.iac.operator role excludes identity scopes by design. Run as a "+
-				"principal that holds it with FERENTIN_ACC_IDENTITY_SCOPES=1 to test this "+
-				"resource for real.", scope)
+			t.Skipf("principal cannot exercise %s in this tenant: the seeded ferentin.iac.* roles "+
+				"leave it out. Run as a principal that holds it with FERENTIN_ACC_IDENTITY_SCOPES=1 "+
+				"to test this resource for real.", scope)
 		}
 		return err
 	}

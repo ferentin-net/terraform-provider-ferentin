@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -65,5 +66,27 @@ func TestAddSDKError_RateLimited(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A 409 for an identity still in use used to read "the name is already in
+// use", which sends the reader the wrong way.
+func TestAddSDKError_IdentityInUse(t *testing.T) {
+	conflict := func(body string) error {
+		return errors.Join(adminapi.ErrConflict, &adminapi.HTTPError{Status: 409, Body: body})
+	}
+	var diags diag.Diagnostics
+	addSDKError(&diags, "Failed to delete identity", conflict(`{"code":"identity_in_use","total":3,"consumers":[`+
+		`{"type":"llm_provider","name":"vertex-prod","id":"66666666-6666-4666-8666-666666666666"}]}`))
+	got := diags[0].Summary() + diags[0].Detail()
+	for _, want := range []string{"still in use", `llm provider "vertex-prod"`, "2 more that this client may not read"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %q in: %s", want, got)
+		}
+	}
+	diags = nil
+	addSDKError(&diags, "Failed to create identity", conflict(`{"message":"name taken"}`))
+	if !strings.Contains(diags[0].Summary(), "conflict with existing resource") {
+		t.Errorf("an ordinary 409 reads %q", diags[0].Summary())
 	}
 }
