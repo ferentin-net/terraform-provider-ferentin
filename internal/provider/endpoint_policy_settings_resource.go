@@ -101,6 +101,9 @@ type EndpointPolicySettingsResourceModel struct {
 	// Same shape (endpoint#2228): on by default, off records nothing about where
 	// local MCP servers connect. Neither move is ever refused.
 	McpServerDestinationRecording types.String `tfsdk:"mcp_server_destination_recording"`
+	// Same shape (platform#3840): on by default, off records nothing about where
+	// the AI agents the scope allows connect. Neither move is ever refused.
+	AgentFlowRecording types.String `tfsdk:"agent_flow_recording"`
 
 	// More server-defaulted, console-editable posture fields, same shape as the
 	// one above: Optional + Computed + UseStateForUnknown, no Default, sent only
@@ -324,6 +327,24 @@ func (r *EndpointPolicySettingsResource) Schema(_ context.Context, _ resource.Sc
 					"~> While this is `off` there are no alerts for a server that reaches many hosts and no " +
 					"record of what a server's network list in `report` mode would drop. Enforced network lists " +
 					"still apply.\n\n" +
+					"~> The tenant default does not cover a device group that has its own row. A group row " +
+					"created without this attribute starts from the tenant's value and does not follow it " +
+					"afterwards, so set it on that group's row too.",
+				Optional:      true,
+				Computed:      true,
+				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
+				Validators:    []validator.String{stringvalidator.OneOf("off", "on")},
+			},
+			"agent_flow_recording": schema.StringAttribute{
+				MarkdownDescription: "Whether the connections of the AI agents this scope allows are recorded:\n\n" +
+					"* `on` — record them; the platform's default\n" +
+					"* `off` — record none\n\n" +
+					"An agent is allowed by a decision or by being registered. One that nobody decided on is " +
+					"not recorded. Recording allows nothing and blocks nothing.\n\n" +
+					"Turning it off stops new records from being stored as soon as it is applied, whatever agent " +
+					"builds the devices run, so it is never refused. Records already stored stay until they " +
+					"expire. Omit to keep the current value.\n\n" +
+					"~> Devices record only with a Ferentin Endpoint release that supports it.\n\n" +
 					"~> The tenant default does not cover a device group that has its own row. A group row " +
 					"created without this attribute starts from the tenant's value and does not follow it " +
 					"afterwards, so set it on that group's row too.",
@@ -676,7 +697,8 @@ func (r *EndpointPolicySettingsResource) ImportState(ctx context.Context, req re
 var settingsOwnedAttrs = []string{
 	"mcp_gateway_url", "default_destination_action", "ech_strip_enabled", "doh_block_enabled",
 	"quic_block_enabled", "hook_rule_enforcement", "credential_protection", "browser_destination_recording",
-	"mcp_server_destination_recording", "unapproved_agent_action", "local_mcp_block_enabled", "unnamed_flow_block_enabled",
+	"mcp_server_destination_recording", "agent_flow_recording", "unapproved_agent_action", "local_mcp_block_enabled",
+	"unnamed_flow_block_enabled",
 	"unnamed_flow_exempt_cidrs", "doh_resolver_hosts", "doh_resolver_ips",
 }
 
@@ -697,6 +719,7 @@ func settingsSentFields(body adminapi.EndpointPolicySettingsWrite) []string {
 	add(body.CredentialProtection != nil, "credential_protection")
 	add(body.BrowserDestinationRecording != nil, "browser_destination_recording")
 	add(body.McpServerDestinationRecording != nil, "mcp_server_destination_recording")
+	add(body.AgentFlowRecording != nil, "agent_flow_recording")
 	add(body.UnapprovedAgentAction != nil, "unapproved_agent_action")
 	add(body.LocalMcpBlockEnabled != nil, "local_mcp_block_enabled")
 	add(body.UnnamedFlowBlockEnabled != nil, "unnamed_flow_block_enabled")
@@ -728,6 +751,8 @@ func settingsAttrValue(m EndpointPolicySettingsResourceModel, name string) attr.
 		return m.BrowserDestinationRecording
 	case "mcp_server_destination_recording":
 		return m.McpServerDestinationRecording
+	case "agent_flow_recording":
+		return m.AgentFlowRecording
 	case "unapproved_agent_action":
 		return m.UnapprovedAgentAction
 	case "local_mcp_block_enabled":
@@ -823,6 +848,10 @@ func (m *EndpointPolicySettingsResourceModel) toWrite(ctx context.Context) (admi
 		s := gen.EndpointPolicySettingsRequestMcpServerDestinationRecording(m.McpServerDestinationRecording.ValueString())
 		body.McpServerDestinationRecording = &s
 	}
+	if !m.AgentFlowRecording.IsNull() && !m.AgentFlowRecording.IsUnknown() {
+		a := gen.EndpointPolicySettingsRequestAgentFlowRecording(m.AgentFlowRecording.ValueString())
+		body.AgentFlowRecording = &a
+	}
 	setStringPtr(m.UnapprovedAgentAction, &body.UnapprovedAgentAction)
 	setBoolPtr(m.LocalMcpBlockEnabled, &body.LocalMcpBlockEnabled)
 	setBoolPtr(m.UnnamedFlowBlockEnabled, &body.UnnamedFlowBlockEnabled)
@@ -868,6 +897,7 @@ func endpointSettingsToModel(tenantID string, row *adminapi.EndpointPolicySettin
 	m.CredentialProtection = enumPtrToTF(row.CredentialProtection)
 	m.BrowserDestinationRecording = enumPtrToTF(row.BrowserDestinationRecording)
 	m.McpServerDestinationRecording = enumPtrToTF(row.McpServerDestinationRecording)
+	m.AgentFlowRecording = enumPtrToTF(row.AgentFlowRecording)
 	m.UnapprovedAgentAction = strPtrToTF(row.UnapprovedAgentAction)
 	m.LocalMcpBlockEnabled = boolPtrOrDefault(row.LocalMcpBlockEnabled)
 	m.UnnamedFlowBlockEnabled = boolPtrOrDefault(row.UnnamedFlowBlockEnabled)
@@ -904,6 +934,9 @@ func omitUnconfigured(body *adminapi.EndpointPolicySettingsWrite, config Endpoin
 	}
 	if config.McpServerDestinationRecording.IsNull() {
 		body.McpServerDestinationRecording = nil
+	}
+	if config.AgentFlowRecording.IsNull() {
+		body.AgentFlowRecording = nil
 	}
 	if config.UnapprovedAgentAction.IsNull() {
 		body.UnapprovedAgentAction = nil

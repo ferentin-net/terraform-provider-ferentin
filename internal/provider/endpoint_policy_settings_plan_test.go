@@ -231,6 +231,51 @@ func TestEndpointSettings_McpServerRecording(t *testing.T) {
 	}
 }
 
+// agent_flow_recording (platform#3840) round-trips, is sent only
+// when configured, is one of the attributes a stale-version retry compares, and
+// is never blamed for a fleet-readiness 409: the platform refuses neither move.
+func TestEndpointSettings_AgentFlowRecording(t *testing.T) {
+	off := gen.EndpointPolicySettingsResponseAgentFlowRecording("off")
+	m := endpointSettingsToModel(fixtureTenantID, &adminapi.EndpointPolicySettings{AgentFlowRecording: &off})
+	if got := m.AgentFlowRecording.ValueString(); got != "off" {
+		t.Errorf("read %q, want off", got)
+	}
+	// A platform older than the setting leaves it out.
+	if old := endpointSettingsToModel(fixtureTenantID, &adminapi.EndpointPolicySettings{}); !old.AgentFlowRecording.IsNull() {
+		t.Errorf("read %v from a platform without the setting, want null", old.AgentFlowRecording)
+	}
+
+	body, _ := (&m).toWrite(context.Background())
+	if body.AgentFlowRecording == nil || *body.AgentFlowRecording != "off" {
+		t.Errorf("configured off: sent %v", body.AgentFlowRecording)
+	}
+	if sent := settingsSentFields(body); !slices.Contains(sent, "agent_flow_recording") {
+		t.Errorf("sent fields = %v, want agent_flow_recording named", sent)
+	}
+	var d diag.Diagnostics
+	addEndpointSettingsWriteError(&d, "op", fmt.Errorf("upsert: %w", adminapi.ErrConflict), body,
+		EndpointPolicySettingsResourceModel{AgentFlowRecording: types.StringValue("on")})
+	if s := d.Errors()[0].Summary(); strings.Contains(s, "fleet not ready") {
+		t.Errorf("summary = %q, want no fleet-readiness message", s)
+	}
+	omitUnconfigured(&body, EndpointPolicySettingsResourceModel{AgentFlowRecording: types.StringNull()})
+	if body.AgentFlowRecording != nil {
+		t.Errorf("config omits it: sent %v, want nothing", *body.AgentFlowRecording)
+	}
+	for _, v := range []types.String{types.StringNull(), types.StringUnknown()} {
+		body, _ = (&EndpointPolicySettingsResourceModel{AgentFlowRecording: v}).toWrite(context.Background())
+		if body.AgentFlowRecording != nil {
+			t.Errorf("%v: sent %v, want nothing", v, *body.AgentFlowRecording)
+		}
+	}
+
+	on := m
+	on.AgentFlowRecording = types.StringValue("on")
+	if got := settingsOwnedChanges(m, on, settingsOwnedAttrs); !slices.Equal(got, []string{"agent_flow_recording"}) {
+		t.Errorf("changes = %v, want only agent_flow_recording", got)
+	}
+}
+
 // On Update, UseStateForUnknown puts the state value into the plan for an
 // attribute the config leaves out, so the plan is known there. omitUnconfigured
 // must still drop it, or every apply rewrites a value it does not manage.

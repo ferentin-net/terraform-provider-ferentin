@@ -44,6 +44,10 @@ resource "ferentin_endpoint_policy_settings" "default" {
   # Record the hosts that local MCP servers connect to. The platform's default.
   # `off` records none, and gives up the alerts and list suggestions built on it.
   mcp_server_destination_recording = "on"
+
+  # Record the connections of the AI agents this scope allows. The platform's
+  # default. It allows and blocks nothing.
+  agent_flow_recording = "on"
 }
 
 # Contractors get the strict posture: force all AI traffic through an allowlist, and close the network side-channels

@@ -157,6 +157,40 @@ resource "ferentin_endpoint_policy_settings" "group" {
 	})
 }
 
+// TestAccEndpointPolicySettings_agentFlowRecording turns agent connection recording
+// off and on again on a fresh device group. The middle step leaves it out of the
+// config: the stored value stays, and the post-apply plan is empty.
+func TestAccEndpointPolicySettings_agentFlowRecording(t *testing.T) {
+	suffix := randomSuffix(t)
+	const s = "ferentin_endpoint_policy_settings.group"
+	cfg := func(fields string) string {
+		return fmt.Sprintf(`
+resource "ferentin_device_group" "test" {
+  name   = "tf-acc-dg-agent-flows-%[1]s"
+  source = "manual"
+}
+
+resource "ferentin_endpoint_policy_settings" "group" {
+  device_group_id = ferentin_device_group.test.group_id
+%[2]s
+}
+`, suffix, fields)
+	}
+	check := func(want string) resource.TestCheckFunc {
+		return resource.TestCheckResourceAttr(s, "agent_flow_recording", want)
+	}
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{Config: cfg(`  agent_flow_recording = "off"`), Check: check("off")},
+			{Config: cfg(`  ech_strip_enabled = true`), Check: check("off")},
+			{Config: cfg(`  agent_flow_recording = "on"`), Check: check("on")},
+			{ResourceName: s, ImportState: true, ImportStateVerify: true},
+		},
+	})
+}
+
 // TestAccMCPScopeDefaults_localShimEnforceFirst: enforce on a scope that is
 // not on is refused (report_only first), whatever the deployment's switches
 // say, so this needs nothing switched on.

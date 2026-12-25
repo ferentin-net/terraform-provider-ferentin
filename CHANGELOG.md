@@ -8,6 +8,12 @@ the provider adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ## [Unreleased]
 
 ### Added
+- **`agent_flow_recording` on `ferentin_endpoint_policy_settings`**
+  (ferentin-net/ferentin-platform#3840): `off` stops recording the connections
+  of the AI agents a scope allows. `on` is the default. Recording allows and
+  blocks nothing, and starts with the Ferentin Endpoint release that supports
+  it. Sent only when configured, and never refused over the devices' agent
+  builds. `ferentin_endpoint_policy_settings_scopes` reports it.
 - **`mcp_server_destination_recording` on `ferentin_endpoint_policy_settings`**
   (ferentin-net/ferentin-endpoint#2228): `off` stops recording the hosts that
   local MCP servers connect to on people's devices. `on` is the default. Sent

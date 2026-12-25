@@ -97,6 +97,10 @@ resource "ferentin_endpoint_policy_settings" "default" {
   # Record the hosts that local MCP servers connect to. The platform's default.
   # `off` records none, and gives up the alerts and list suggestions built on it.
   mcp_server_destination_recording = "on"
+
+  # Record the connections of the AI agents this scope allows. The platform's
+  # default. It allows and blocks nothing.
+  agent_flow_recording = "on"
 }
 
 # Contractors get the strict posture: force all AI traffic through an allowlist, and close the network side-channels
@@ -139,6 +143,18 @@ resource "ferentin_endpoint_policy_settings" "contractors" {
 
 ### Optional
 
+- `agent_flow_recording` (String) Whether the connections of the AI agents this scope allows are recorded:
+
+* `on` — record them; the platform's default
+* `off` — record none
+
+An agent is allowed by a decision or by being registered. One that nobody decided on is not recorded. Recording allows nothing and blocks nothing.
+
+Turning it off stops new records from being stored as soon as it is applied, whatever agent builds the devices run, so it is never refused. Records already stored stay until they expire. Omit to keep the current value.
+
+~> Devices record only with a Ferentin Endpoint release that supports it.
+
+~> The tenant default does not cover a device group that has its own row. A group row created without this attribute starts from the tenant's value and does not follow it afterwards, so set it on that group's row too.
 - `browser_destination_recording` (String) Whether devices record which sites AI agents ask to open in a browser on people's devices:
 
 * `off` — record none; the platform's default

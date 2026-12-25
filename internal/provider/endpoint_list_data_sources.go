@@ -337,6 +337,7 @@ type EndpointPolicySettingsScopeItem struct {
 	CredentialProtection     types.String `tfsdk:"credential_protection"`
 	BrowserRecording         types.String `tfsdk:"browser_destination_recording"`
 	McpServerRecording       types.String `tfsdk:"mcp_server_destination_recording"`
+	AgentFlowRecording       types.String `tfsdk:"agent_flow_recording"`
 	ManagedBy                types.String `tfsdk:"managed_by"`
 	LastModifiedBy           types.String `tfsdk:"last_modified_by"`
 }
@@ -374,6 +375,7 @@ func (d *EndpointPolicySettingsScopesDataSource) Schema(_ context.Context, _ dat
 					"credential_protection":            schema.StringAttribute{Computed: true},
 					"browser_destination_recording":    schema.StringAttribute{Computed: true},
 					"mcp_server_destination_recording": schema.StringAttribute{Computed: true},
+					"agent_flow_recording":             schema.StringAttribute{Computed: true},
 				})},
 			},
 		},
@@ -402,6 +404,7 @@ func (d *EndpointPolicySettingsScopesDataSource) Read(ctx context.Context, req d
 			CredentialProtection:     m.CredentialProtection,
 			BrowserRecording:         m.BrowserDestinationRecording,
 			McpServerRecording:       m.McpServerDestinationRecording,
+			AgentFlowRecording:       m.AgentFlowRecording,
 			ManagedBy:                m.ManagedBy, LastModifiedBy: m.LastModifiedBy,
 		})
 	}

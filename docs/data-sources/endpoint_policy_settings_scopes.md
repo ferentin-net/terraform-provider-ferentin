@@ -42,6 +42,7 @@ output "enforcing_scopes" {
 
 Read-Only:
 
+- `agent_flow_recording` (String)
 - `browser_destination_recording` (String)
 - `credential_protection` (String)
 - `default_destination_action` (String)
