@@ -336,6 +336,7 @@ type EndpointPolicySettingsScopeItem struct {
 	HookRuleEnforcement      types.String `tfsdk:"hook_rule_enforcement"`
 	CredentialProtection     types.String `tfsdk:"credential_protection"`
 	BrowserRecording         types.String `tfsdk:"browser_destination_recording"`
+	McpServerRecording       types.String `tfsdk:"mcp_server_destination_recording"`
 	ManagedBy                types.String `tfsdk:"managed_by"`
 	LastModifiedBy           types.String `tfsdk:"last_modified_by"`
 }
@@ -368,10 +369,11 @@ func (d *EndpointPolicySettingsScopesDataSource) Schema(_ context.Context, _ dat
 						MarkdownDescription: "The group this row overrides. Null on the tenant default."},
 					"import_id": schema.StringAttribute{Computed: true,
 						MarkdownDescription: "`<tenant_id>` for the tenant default, `<tenant_id>/<device_group_id>` for an override."},
-					"default_destination_action":    schema.StringAttribute{Computed: true},
-					"hook_rule_enforcement":         schema.StringAttribute{Computed: true},
-					"credential_protection":         schema.StringAttribute{Computed: true},
-					"browser_destination_recording": schema.StringAttribute{Computed: true},
+					"default_destination_action":       schema.StringAttribute{Computed: true},
+					"hook_rule_enforcement":            schema.StringAttribute{Computed: true},
+					"credential_protection":            schema.StringAttribute{Computed: true},
+					"browser_destination_recording":    schema.StringAttribute{Computed: true},
+					"mcp_server_destination_recording": schema.StringAttribute{Computed: true},
 				})},
 			},
 		},
@@ -399,6 +401,7 @@ func (d *EndpointPolicySettingsScopesDataSource) Read(ctx context.Context, req d
 			HookRuleEnforcement:      m.HookRuleEnforcement,
 			CredentialProtection:     m.CredentialProtection,
 			BrowserRecording:         m.BrowserDestinationRecording,
+			McpServerRecording:       m.McpServerDestinationRecording,
 			ManagedBy:                m.ManagedBy, LastModifiedBy: m.LastModifiedBy,
 		})
 	}

@@ -98,6 +98,9 @@ type EndpointPolicySettingsResourceModel struct {
 	// Same shape (platform#3830): off by default, on records which sites AI
 	// agents ask to open in a browser.
 	BrowserDestinationRecording types.String `tfsdk:"browser_destination_recording"`
+	// Same shape (endpoint#2228): on by default, off records nothing about where
+	// local MCP servers connect. Neither move is ever refused.
+	McpServerDestinationRecording types.String `tfsdk:"mcp_server_destination_recording"`
 
 	// More server-defaulted, console-editable posture fields, same shape as the
 	// one above: Optional + Computed + UseStateForUnknown, no Default, sent only
@@ -305,6 +308,25 @@ func (r *EndpointPolicySettingsResource) Schema(_ context.Context, _ resource.Sc
 					"same problem, so update it first.\n\n" +
 					"~> The tenant default does not cover a device group that has its own row. Set it on that " +
 					"group's row too.",
+				Optional:      true,
+				Computed:      true,
+				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
+				Validators:    []validator.String{stringvalidator.OneOf("off", "on")},
+			},
+			"mcp_server_destination_recording": schema.StringAttribute{
+				MarkdownDescription: "Whether the hosts that local MCP servers connect to on people's devices are " +
+					"recorded:\n\n" +
+					"* `on` — record them; the platform's default\n" +
+					"* `off` — record none\n\n" +
+					"Turning it off stops new records from being stored as soon as it is applied, whatever agent " +
+					"builds the devices run, so it is never refused. Records already stored stay until they " +
+					"expire. Omit to keep the current value.\n\n" +
+					"~> While this is `off` there are no alerts for a server that reaches many hosts and no " +
+					"record of what a server's network list in `report` mode would drop. Enforced network lists " +
+					"still apply.\n\n" +
+					"~> The tenant default does not cover a device group that has its own row. A group row " +
+					"created without this attribute starts from the tenant's value and does not follow it " +
+					"afterwards, so set it on that group's row too.",
 				Optional:      true,
 				Computed:      true,
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
@@ -654,7 +676,7 @@ func (r *EndpointPolicySettingsResource) ImportState(ctx context.Context, req re
 var settingsOwnedAttrs = []string{
 	"mcp_gateway_url", "default_destination_action", "ech_strip_enabled", "doh_block_enabled",
 	"quic_block_enabled", "hook_rule_enforcement", "credential_protection", "browser_destination_recording",
-	"unapproved_agent_action", "local_mcp_block_enabled", "unnamed_flow_block_enabled",
+	"mcp_server_destination_recording", "unapproved_agent_action", "local_mcp_block_enabled", "unnamed_flow_block_enabled",
 	"unnamed_flow_exempt_cidrs", "doh_resolver_hosts", "doh_resolver_ips",
 }
 
@@ -674,6 +696,7 @@ func settingsSentFields(body adminapi.EndpointPolicySettingsWrite) []string {
 	add(body.HookRuleEnforcement != nil, "hook_rule_enforcement")
 	add(body.CredentialProtection != nil, "credential_protection")
 	add(body.BrowserDestinationRecording != nil, "browser_destination_recording")
+	add(body.McpServerDestinationRecording != nil, "mcp_server_destination_recording")
 	add(body.UnapprovedAgentAction != nil, "unapproved_agent_action")
 	add(body.LocalMcpBlockEnabled != nil, "local_mcp_block_enabled")
 	add(body.UnnamedFlowBlockEnabled != nil, "unnamed_flow_block_enabled")
@@ -703,6 +726,8 @@ func settingsAttrValue(m EndpointPolicySettingsResourceModel, name string) attr.
 		return m.CredentialProtection
 	case "browser_destination_recording":
 		return m.BrowserDestinationRecording
+	case "mcp_server_destination_recording":
+		return m.McpServerDestinationRecording
 	case "unapproved_agent_action":
 		return m.UnapprovedAgentAction
 	case "local_mcp_block_enabled":
@@ -794,6 +819,10 @@ func (m *EndpointPolicySettingsResourceModel) toWrite(ctx context.Context) (admi
 		b := gen.EndpointPolicySettingsRequestBrowserDestinationRecording(m.BrowserDestinationRecording.ValueString())
 		body.BrowserDestinationRecording = &b
 	}
+	if !m.McpServerDestinationRecording.IsNull() && !m.McpServerDestinationRecording.IsUnknown() {
+		s := gen.EndpointPolicySettingsRequestMcpServerDestinationRecording(m.McpServerDestinationRecording.ValueString())
+		body.McpServerDestinationRecording = &s
+	}
 	setStringPtr(m.UnapprovedAgentAction, &body.UnapprovedAgentAction)
 	setBoolPtr(m.LocalMcpBlockEnabled, &body.LocalMcpBlockEnabled)
 	setBoolPtr(m.UnnamedFlowBlockEnabled, &body.UnnamedFlowBlockEnabled)
@@ -838,6 +867,7 @@ func endpointSettingsToModel(tenantID string, row *adminapi.EndpointPolicySettin
 	m.HookRuleEnforcement = enumPtrToTF(row.HookRuleEnforcement)
 	m.CredentialProtection = enumPtrToTF(row.CredentialProtection)
 	m.BrowserDestinationRecording = enumPtrToTF(row.BrowserDestinationRecording)
+	m.McpServerDestinationRecording = enumPtrToTF(row.McpServerDestinationRecording)
 	m.UnapprovedAgentAction = strPtrToTF(row.UnapprovedAgentAction)
 	m.LocalMcpBlockEnabled = boolPtrOrDefault(row.LocalMcpBlockEnabled)
 	m.UnnamedFlowBlockEnabled = boolPtrOrDefault(row.UnnamedFlowBlockEnabled)
@@ -871,6 +901,9 @@ func omitUnconfigured(body *adminapi.EndpointPolicySettingsWrite, config Endpoin
 	}
 	if config.BrowserDestinationRecording.IsNull() {
 		body.BrowserDestinationRecording = nil
+	}
+	if config.McpServerDestinationRecording.IsNull() {
+		body.McpServerDestinationRecording = nil
 	}
 	if config.UnapprovedAgentAction.IsNull() {
 		body.UnapprovedAgentAction = nil

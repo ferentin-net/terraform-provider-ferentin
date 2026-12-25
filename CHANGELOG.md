@@ -8,6 +8,11 @@ the provider adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ## [Unreleased]
 
 ### Added
+- **`mcp_server_destination_recording` on `ferentin_endpoint_policy_settings`**
+  (ferentin-net/ferentin-endpoint#2228): `off` stops recording the hosts that
+  local MCP servers connect to on people's devices. `on` is the default. Sent
+  only when configured, and never refused over the devices' agent builds.
+  `ferentin_endpoint_policy_settings_scopes` reports it.
 - **`browser_destination_recording` on `ferentin_endpoint_policy_settings`**
   (ferentin-net/ferentin-platform#3830): `on` records which sites AI agents ask
   to open in a browser on people's devices, host only. `off` is the default.

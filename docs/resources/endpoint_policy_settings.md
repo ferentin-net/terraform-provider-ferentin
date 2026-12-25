@@ -93,6 +93,10 @@ resource "ferentin_endpoint_policy_settings" "default" {
   # devices. The platform's default. The platform refuses `on` (409) until every
   # active device in the scope runs an agent that reads the setting.
   browser_destination_recording = "off"
+
+  # Record the hosts that local MCP servers connect to. The platform's default.
+  # `off` records none, and gives up the alerts and list suggestions built on it.
+  mcp_server_destination_recording = "on"
 }
 
 # Contractors get the strict posture: force all AI traffic through an allowlist, and close the network side-channels
@@ -177,6 +181,16 @@ Omit to keep the current value (the platform's default on a new row).
 - `mcp_gateway_url` (String) Tenant MCP gateway base URL that approved server configs are rewritten to point at: the tenant's gateway on the public edge, `https://<tenant-short-name>.mcp.ferentin.net/v1`. Unset = the agent reports what it finds and rewrites nothing.
 
 Must be `https://` — an `http://` value would downgrade every governed MCP session on the fleet to cleartext, which is strictly worse than the ungoverned status quo it replaces. The platform rejects it; this fails at plan.
+- `mcp_server_destination_recording` (String) Whether the hosts that local MCP servers connect to on people's devices are recorded:
+
+* `on` — record them; the platform's default
+* `off` — record none
+
+Turning it off stops new records from being stored as soon as it is applied, whatever agent builds the devices run, so it is never refused. Records already stored stay until they expire. Omit to keep the current value.
+
+~> While this is `off` there are no alerts for a server that reaches many hosts and no record of what a server's network list in `report` mode would drop. Enforced network lists still apply.
+
+~> The tenant default does not cover a device group that has its own row. A group row created without this attribute starts from the tenant's value and does not follow it afterwards, so set it on that group's row too.
 - `quic_block_enabled` (Boolean) Block QUIC / UDP-443 to force TCP fallback where SNI is inspectable. Default `false`.
 - `tenant_id` (String)
 - `unapproved_agent_action` (String) What the agent does about a catalogued AI agent found on a device that is not approved: `report_only` (report it) or `block` (turn off its local MCP servers). A default of `block` never stops an agent from starting; only a `ferentin_endpoint_agent_approval` with `action = "block"` does, from endpoint agent 1.6.76. Omit to keep the current value (`report_only` on a new row).

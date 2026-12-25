@@ -40,6 +40,10 @@ resource "ferentin_endpoint_policy_settings" "default" {
   # devices. The platform's default. The platform refuses `on` (409) until every
   # active device in the scope runs an agent that reads the setting.
   browser_destination_recording = "off"
+
+  # Record the hosts that local MCP servers connect to. The platform's default.
+  # `off` records none, and gives up the alerts and list suggestions built on it.
+  mcp_server_destination_recording = "on"
 }
 
 # Contractors get the strict posture: force all AI traffic through an allowlist, and close the network side-channels

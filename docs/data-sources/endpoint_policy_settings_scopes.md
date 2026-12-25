@@ -50,3 +50,4 @@ Read-Only:
 - `import_id` (String) `<tenant_id>` for the tenant default, `<tenant_id>/<device_group_id>` for an override.
 - `last_modified_by` (String) Who wrote it last. Divergence from `managed_by` means it changed hands.
 - `managed_by` (String) Who created it: `console`, `iac`, `cli`, `system` or `unknown`. Never changes.
+- `mcp_server_destination_recording` (String)

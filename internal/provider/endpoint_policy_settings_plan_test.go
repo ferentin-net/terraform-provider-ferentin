@@ -186,6 +186,51 @@ func TestEndpointSettings_BrowserRecording(t *testing.T) {
 	}
 }
 
+// mcp_server_destination_recording (endpoint#2228) round-trips, is sent only
+// when configured, is one of the attributes a stale-version retry compares, and
+// is never blamed for a fleet-readiness 409: the platform refuses neither move.
+func TestEndpointSettings_McpServerRecording(t *testing.T) {
+	off := gen.EndpointPolicySettingsResponseMcpServerDestinationRecording("off")
+	m := endpointSettingsToModel(fixtureTenantID, &adminapi.EndpointPolicySettings{McpServerDestinationRecording: &off})
+	if got := m.McpServerDestinationRecording.ValueString(); got != "off" {
+		t.Errorf("read %q, want off", got)
+	}
+	// A platform older than the setting leaves it out.
+	if old := endpointSettingsToModel(fixtureTenantID, &adminapi.EndpointPolicySettings{}); !old.McpServerDestinationRecording.IsNull() {
+		t.Errorf("read %v from a platform without the setting, want null", old.McpServerDestinationRecording)
+	}
+
+	body, _ := (&m).toWrite(context.Background())
+	if body.McpServerDestinationRecording == nil || *body.McpServerDestinationRecording != "off" {
+		t.Errorf("configured off: sent %v", body.McpServerDestinationRecording)
+	}
+	if sent := settingsSentFields(body); !slices.Contains(sent, "mcp_server_destination_recording") {
+		t.Errorf("sent fields = %v, want mcp_server_destination_recording named", sent)
+	}
+	var d diag.Diagnostics
+	addEndpointSettingsWriteError(&d, "op", fmt.Errorf("upsert: %w", adminapi.ErrConflict), body,
+		EndpointPolicySettingsResourceModel{McpServerDestinationRecording: types.StringValue("on")})
+	if s := d.Errors()[0].Summary(); strings.Contains(s, "fleet not ready") {
+		t.Errorf("summary = %q, want no fleet-readiness message", s)
+	}
+	omitUnconfigured(&body, EndpointPolicySettingsResourceModel{McpServerDestinationRecording: types.StringNull()})
+	if body.McpServerDestinationRecording != nil {
+		t.Errorf("config omits it: sent %v, want nothing", *body.McpServerDestinationRecording)
+	}
+	for _, v := range []types.String{types.StringNull(), types.StringUnknown()} {
+		body, _ = (&EndpointPolicySettingsResourceModel{McpServerDestinationRecording: v}).toWrite(context.Background())
+		if body.McpServerDestinationRecording != nil {
+			t.Errorf("%v: sent %v, want nothing", v, *body.McpServerDestinationRecording)
+		}
+	}
+
+	on := m
+	on.McpServerDestinationRecording = types.StringValue("on")
+	if got := settingsOwnedChanges(m, on, settingsOwnedAttrs); !slices.Equal(got, []string{"mcp_server_destination_recording"}) {
+		t.Errorf("changes = %v, want only mcp_server_destination_recording", got)
+	}
+}
+
 // On Update, UseStateForUnknown puts the state value into the plan for an
 // attribute the config leaves out, so the plan is known there. omitUnconfigured
 // must still drop it, or every apply rewrites a value it does not manage.
