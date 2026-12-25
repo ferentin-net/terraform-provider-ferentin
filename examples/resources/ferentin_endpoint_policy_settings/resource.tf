@@ -35,6 +35,11 @@ resource "ferentin_endpoint_policy_settings" "default" {
   # (`gh auth token`, `security find-generic-password -w`, ...). The platform's
   # default; `report_only` records them instead, for a false positive.
   credential_protection = "enforce"
+
+  # Do not record which sites AI agents ask to open in a browser on people's
+  # devices. The platform's default. The platform refuses `on` (409) until every
+  # active device in the scope runs an agent that reads the setting.
+  browser_destination_recording = "off"
 }
 
 # Contractors get the strict posture: force all AI traffic through an allowlist, and close the network side-channels

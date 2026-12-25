@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -96,6 +97,92 @@ func TestAddEndpointSettingsWriteError_CredentialReportOnlyConflict(t *testing.T
 	addEndpointSettingsWriteError(&d, "op", conflict, body, EndpointPolicySettingsResourceModel{})
 	if s := d.Errors()[0].Summary(); !strings.Contains(s, "hook_rule_enforcement") || !strings.Contains(s, "credential_protection") {
 		t.Errorf("summary = %q, want both moves named", s)
+	}
+}
+
+// browser_destination_recording's 409 (platform#3830) refuses turning it on
+// until the fleet reads it. Turning it off is never refused.
+func TestAddEndpointSettingsWriteError_BrowserRecordingConflict(t *testing.T) {
+	conflict := fmt.Errorf("upsert: %w", adminapi.ErrConflict)
+	sending := func(v string) adminapi.EndpointPolicySettingsWrite {
+		b := gen.EndpointPolicySettingsRequestBrowserDestinationRecording(v)
+		return adminapi.EndpointPolicySettingsWrite{BrowserDestinationRecording: &b}
+	}
+	for name, tc := range map[string]struct {
+		sent      adminapi.EndpointPolicySettingsWrite
+		prior     types.String
+		wantFleet bool
+	}{
+		"create sending on":          {sending("on"), types.StringNull(), true},
+		"off to on":                  {sending("on"), types.StringValue("off"), true},
+		"already on":                 {sending("on"), types.StringValue("on"), false},
+		"sending off":                {sending("off"), types.StringValue("on"), false},
+		"not sent (config omits it)": {adminapi.EndpointPolicySettingsWrite{}, types.StringValue("off"), false},
+	} {
+		var d diag.Diagnostics
+		addEndpointSettingsWriteError(&d, "Failed to update endpoint policy settings", conflict, tc.sent,
+			EndpointPolicySettingsResourceModel{BrowserDestinationRecording: tc.prior})
+		if len(d.Errors()) != 1 {
+			t.Fatalf("%s: errors = %v, want exactly one", name, d.Errors())
+		}
+		summary := d.Errors()[0].Summary()
+		if got := strings.Contains(summary, "browser_destination_recording"); got != tc.wantFleet {
+			t.Errorf("%s: summary = %q, want recording readiness message = %v", name, summary, tc.wantFleet)
+		}
+	}
+
+	// All three moves in one apply are named, and counted.
+	h := gen.EndpointPolicySettingsRequestHookRuleEnforcement("enforce")
+	c := gen.EndpointPolicySettingsRequestCredentialProtection("report_only")
+	body := sending("on")
+	body.HookRuleEnforcement, body.CredentialProtection = &h, &c
+	var d diag.Diagnostics
+	addEndpointSettingsWriteError(&d, "op", conflict, body, EndpointPolicySettingsResourceModel{})
+	for _, attr := range []string{"hook_rule_enforcement", "credential_protection", "browser_destination_recording"} {
+		if s := d.Errors()[0].Summary(); !strings.Contains(s, attr) {
+			t.Errorf("summary = %q, want %s named", s, attr)
+		}
+	}
+	if s := d.Errors()[0].Detail(); !strings.Contains(s, "3 such moves") {
+		t.Errorf("detail = %q, want the three moves counted", s)
+	}
+}
+
+// The value round-trips, is sent only when configured, and is one of the
+// attributes a stale-version retry compares.
+func TestEndpointSettings_BrowserRecording(t *testing.T) {
+	on := gen.EndpointPolicySettingsResponseBrowserDestinationRecording("on")
+	m := endpointSettingsToModel(fixtureTenantID, &adminapi.EndpointPolicySettings{BrowserDestinationRecording: &on})
+	if got := m.BrowserDestinationRecording.ValueString(); got != "on" {
+		t.Errorf("read %q, want on", got)
+	}
+	// A platform older than the setting leaves it out.
+	if old := endpointSettingsToModel(fixtureTenantID, &adminapi.EndpointPolicySettings{}); !old.BrowserDestinationRecording.IsNull() {
+		t.Errorf("read %v from a platform without the setting, want null", old.BrowserDestinationRecording)
+	}
+
+	body, _ := (&m).toWrite(context.Background())
+	if body.BrowserDestinationRecording == nil || *body.BrowserDestinationRecording != "on" {
+		t.Errorf("configured on: sent %v", body.BrowserDestinationRecording)
+	}
+	if sent := settingsSentFields(body); !slices.Contains(sent, "browser_destination_recording") {
+		t.Errorf("sent fields = %v, want browser_destination_recording named", sent)
+	}
+	omitUnconfigured(&body, EndpointPolicySettingsResourceModel{BrowserDestinationRecording: types.StringNull()})
+	if body.BrowserDestinationRecording != nil {
+		t.Errorf("config omits it: sent %v, want nothing", *body.BrowserDestinationRecording)
+	}
+	for _, v := range []types.String{types.StringNull(), types.StringUnknown()} {
+		body, _ = (&EndpointPolicySettingsResourceModel{BrowserDestinationRecording: v}).toWrite(context.Background())
+		if body.BrowserDestinationRecording != nil {
+			t.Errorf("%v: sent %v, want nothing", v, *body.BrowserDestinationRecording)
+		}
+	}
+
+	off := m
+	off.BrowserDestinationRecording = types.StringValue("off")
+	if got := settingsOwnedChanges(m, off, settingsOwnedAttrs); !slices.Equal(got, []string{"browser_destination_recording"}) {
+		t.Errorf("changes = %v, want only browser_destination_recording", got)
 	}
 }
 

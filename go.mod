@@ -15,7 +15,7 @@ toolchain go1.27.5
 godebug x509sslcertoverrideplatform=0
 
 require (
-	github.com/ferentin-net/ferentin-cli-app v0.4.6-0.20261224185829-1829d16ab506
+	github.com/ferentin-net/ferentin-cli-app v0.4.6-0.20261225015627-287a6eeb4357
 	github.com/google/uuid v1.6.0
 	github.com/hashicorp/terraform-plugin-docs v0.25.0
 	github.com/hashicorp/terraform-plugin-framework v1.19.0

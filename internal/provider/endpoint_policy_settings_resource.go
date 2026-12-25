@@ -95,6 +95,9 @@ type EndpointPolicySettingsResourceModel struct {
 	// Same shape (platform 0fdeb84c4): enforce by default, report_only the
 	// switch for a false positive.
 	CredentialProtection types.String `tfsdk:"credential_protection"`
+	// Same shape (platform#3830): off by default, on records which sites AI
+	// agents ask to open in a browser.
+	BrowserDestinationRecording types.String `tfsdk:"browser_destination_recording"`
 
 	// More server-defaulted, console-editable posture fields, same shape as the
 	// one above: Optional + Computed + UseStateForUnknown, no Default, sent only
@@ -288,6 +291,24 @@ func (r *EndpointPolicySettingsResource) Schema(_ context.Context, _ resource.Sc
 				Computed:      true,
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 				Validators:    []validator.String{stringvalidator.OneOf("enforce", "report_only")},
+			},
+			"browser_destination_recording": schema.StringAttribute{
+				MarkdownDescription: "Whether devices record which sites AI agents ask to open in a browser on " +
+					"people's devices:\n\n" +
+					"* `off` — record none; the platform's default\n" +
+					"* `on` — record the host of each site an agent asked to open, never the full address\n\n" +
+					"Turning it off stops new sites from being stored as soon as it is applied. Sites already " +
+					"recorded stay until their record expires. Omit to keep the current value.\n\n" +
+					"~> Moving a scope to `on` is refused with 409 until every active device in it reports an " +
+					"agent build that reads this setting: an older build would stop taking policy updates. A " +
+					"scope already on `on` saves normally. An older device that joins the scope later has the " +
+					"same problem, so update it first.\n\n" +
+					"~> The tenant default does not cover a device group that has its own row. Set it on that " +
+					"group's row too.",
+				Optional:      true,
+				Computed:      true,
+				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
+				Validators:    []validator.String{stringvalidator.OneOf("off", "on")},
 			},
 			"unapproved_agent_action": schema.StringAttribute{
 				MarkdownDescription: "What the agent does about a catalogued AI agent found on a device that is " +
@@ -595,7 +616,8 @@ func (r *EndpointPolicySettingsResource) Delete(ctx context.Context, req resourc
 			"default_destination_action = \"allow\", "+
 			"hook_rule_enforcement = \"shadow\", clear mcp_gateway_url, and turn the network flags, "+
 			"local_mcp_block_enabled and unnamed_flow_block_enabled off. The DoH resolver lists stay "+
-			"as they are; clear them in the console if needed. The MCP scope defaults are "+
+			"as they are; clear them in the console if needed. Set browser_destination_recording = \"off\" "+
+			"too if it is on, or devices keep recording the sites AI agents open. The MCP scope defaults are "+
 			"ferentin_mcp_scope_defaults' and are not changed by this destroy.\n"+
 			"  2. terraform apply\n"+
 			"  3. terraform destroy (or remove the resource block)",
@@ -631,9 +653,9 @@ func (r *EndpointPolicySettingsResource) ImportState(ctx context.Context, req re
 // settingsOwnedAttrs is every posture attribute this resource writes.
 var settingsOwnedAttrs = []string{
 	"mcp_gateway_url", "default_destination_action", "ech_strip_enabled", "doh_block_enabled",
-	"quic_block_enabled", "hook_rule_enforcement", "credential_protection", "unapproved_agent_action",
-	"local_mcp_block_enabled", "unnamed_flow_block_enabled", "unnamed_flow_exempt_cidrs", "doh_resolver_hosts",
-	"doh_resolver_ips",
+	"quic_block_enabled", "hook_rule_enforcement", "credential_protection", "browser_destination_recording",
+	"unapproved_agent_action", "local_mcp_block_enabled", "unnamed_flow_block_enabled",
+	"unnamed_flow_exempt_cidrs", "doh_resolver_hosts", "doh_resolver_ips",
 }
 
 // settingsSentFields names the attributes body writes.
@@ -651,6 +673,7 @@ func settingsSentFields(body adminapi.EndpointPolicySettingsWrite) []string {
 	add(body.QuicBlockEnabled != nil, "quic_block_enabled")
 	add(body.HookRuleEnforcement != nil, "hook_rule_enforcement")
 	add(body.CredentialProtection != nil, "credential_protection")
+	add(body.BrowserDestinationRecording != nil, "browser_destination_recording")
 	add(body.UnapprovedAgentAction != nil, "unapproved_agent_action")
 	add(body.LocalMcpBlockEnabled != nil, "local_mcp_block_enabled")
 	add(body.UnnamedFlowBlockEnabled != nil, "unnamed_flow_block_enabled")
@@ -678,6 +701,8 @@ func settingsAttrValue(m EndpointPolicySettingsResourceModel, name string) attr.
 		return m.HookRuleEnforcement
 	case "credential_protection":
 		return m.CredentialProtection
+	case "browser_destination_recording":
+		return m.BrowserDestinationRecording
 	case "unapproved_agent_action":
 		return m.UnapprovedAgentAction
 	case "local_mcp_block_enabled":
@@ -765,6 +790,10 @@ func (m *EndpointPolicySettingsResourceModel) toWrite(ctx context.Context) (admi
 		c := gen.EndpointPolicySettingsRequestCredentialProtection(m.CredentialProtection.ValueString())
 		body.CredentialProtection = &c
 	}
+	if !m.BrowserDestinationRecording.IsNull() && !m.BrowserDestinationRecording.IsUnknown() {
+		b := gen.EndpointPolicySettingsRequestBrowserDestinationRecording(m.BrowserDestinationRecording.ValueString())
+		body.BrowserDestinationRecording = &b
+	}
 	setStringPtr(m.UnapprovedAgentAction, &body.UnapprovedAgentAction)
 	setBoolPtr(m.LocalMcpBlockEnabled, &body.LocalMcpBlockEnabled)
 	setBoolPtr(m.UnnamedFlowBlockEnabled, &body.UnnamedFlowBlockEnabled)
@@ -808,6 +837,7 @@ func endpointSettingsToModel(tenantID string, row *adminapi.EndpointPolicySettin
 	m.QuicBlockEnabled = boolPtrOrDefault(row.QuicBlockEnabled)
 	m.HookRuleEnforcement = enumPtrToTF(row.HookRuleEnforcement)
 	m.CredentialProtection = enumPtrToTF(row.CredentialProtection)
+	m.BrowserDestinationRecording = enumPtrToTF(row.BrowserDestinationRecording)
 	m.UnapprovedAgentAction = strPtrToTF(row.UnapprovedAgentAction)
 	m.LocalMcpBlockEnabled = boolPtrOrDefault(row.LocalMcpBlockEnabled)
 	m.UnnamedFlowBlockEnabled = boolPtrOrDefault(row.UnnamedFlowBlockEnabled)
@@ -839,6 +869,9 @@ func omitUnconfigured(body *adminapi.EndpointPolicySettingsWrite, config Endpoin
 	if config.CredentialProtection.IsNull() {
 		body.CredentialProtection = nil
 	}
+	if config.BrowserDestinationRecording.IsNull() {
+		body.BrowserDestinationRecording = nil
+	}
 	if config.UnapprovedAgentAction.IsNull() {
 		body.UnapprovedAgentAction = nil
 	}
@@ -859,11 +892,12 @@ func omitUnconfigured(body *adminapi.EndpointPolicySettingsWrite, config Endpoin
 	}
 }
 
-// addEndpointSettingsWriteError gives the two 409s this upsert can produce
+// addEndpointSettingsWriteError gives the three 409s this upsert can produce
 // their own messages. addSDKError's conflict text is about a name or slug
 // already in use, which is wrong here: the platform refuses a MOVE to
-// hook_rule_enforcement `enforce`, and a move to credential_protection
-// `report_only`, with 409 until the scope's fleet runs a build that reads it.
+// hook_rule_enforcement `enforce`, to credential_protection `report_only` or to
+// browser_destination_recording `on` with 409 until the scope's fleet runs a
+// build that reads it.
 //
 // Only a move qualifies: the request must send the value and the prior value
 // must not already be it (a row already there saves normally, so a 409 on it is
@@ -880,6 +914,9 @@ func addEndpointSettingsWriteError(diags *diag.Diagnostics, op string, err error
 	movesCredentialsToReportOnly := sent.CredentialProtection != nil &&
 		string(*sent.CredentialProtection) == "report_only" &&
 		prior.CredentialProtection.ValueString() != "report_only"
+	turnsRecordingOn := sent.BrowserDestinationRecording != nil &&
+		string(*sent.BrowserDestinationRecording) == "on" &&
+		prior.BrowserDestinationRecording.ValueString() != "on"
 	var causes []string
 	if movesToEnforce {
 		causes = append(causes, "hook_rule_enforcement = \"enforce\" needs every active device in the scope "+
@@ -893,20 +930,28 @@ func addEndpointSettingsWriteError(diags *diag.Diagnostics, op string, err error
 			"scope to report an agent build that reads it; an older build keeps denying the credential "+
 			"commands whatever the console says. Update or retire those devices, then re-apply.")
 	}
+	if turnsRecordingOn {
+		causes = append(causes, "browser_destination_recording = \"on\" needs every active device in the "+
+			"scope to report an agent build that reads it; an older build would stop taking policy "+
+			"updates. Update or retire those devices, then re-apply.")
+	}
 	if len(causes) == 0 {
 		addSDKError(diags, op, err)
 		return
 	}
-	attrs := make([]string, 0, 2)
+	attrs := make([]string, 0, 3)
 	if movesToEnforce {
 		attrs = append(attrs, "hook_rule_enforcement = \"enforce\"")
 	}
 	if movesCredentialsToReportOnly {
 		attrs = append(attrs, "credential_protection = \"report_only\"")
 	}
+	if turnsRecordingOn {
+		attrs = append(attrs, "browser_destination_recording = \"on\"")
+	}
 	detail := "The platform refuses this move until the scope's fleet can carry it. "
 	if len(causes) > 1 {
-		detail += "This apply makes two such moves; either can be the one refused.\n\n"
+		detail += fmt.Sprintf("This apply makes %d such moves; any of them can be the one refused.\n\n", len(causes))
 	}
 	diags.AddError(
 		fmt.Sprintf("%s — fleet not ready for %s", op, strings.Join(attrs, " or ")),

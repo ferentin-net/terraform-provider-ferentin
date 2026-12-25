@@ -88,6 +88,11 @@ resource "ferentin_endpoint_policy_settings" "default" {
   # (`gh auth token`, `security find-generic-password -w`, ...). The platform's
   # default; `report_only` records them instead, for a false positive.
   credential_protection = "enforce"
+
+  # Do not record which sites AI agents ask to open in a browser on people's
+  # devices. The platform's default. The platform refuses `on` (409) until every
+  # active device in the scope runs an agent that reads the setting.
+  browser_destination_recording = "off"
 }
 
 # Contractors get the strict posture: force all AI traffic through an allowlist, and close the network side-channels
@@ -130,6 +135,16 @@ resource "ferentin_endpoint_policy_settings" "contractors" {
 
 ### Optional
 
+- `browser_destination_recording` (String) Whether devices record which sites AI agents ask to open in a browser on people's devices:
+
+* `off` — record none; the platform's default
+* `on` — record the host of each site an agent asked to open, never the full address
+
+Turning it off stops new sites from being stored as soon as it is applied. Sites already recorded stay until their record expires. Omit to keep the current value.
+
+~> Moving a scope to `on` is refused with 409 until every active device in it reports an agent build that reads this setting: an older build would stop taking policy updates. A scope already on `on` saves normally. An older device that joins the scope later has the same problem, so update it first.
+
+~> The tenant default does not cover a device group that has its own row. Set it on that group's row too.
 - `credential_protection` (String) Whether devices deny the shell commands that hand an AI agent a raw credential (`gh auth token`, `security find-generic-password -w`, `aws configure export-credentials`, ...):
 
 * `enforce` — deny them; the platform's default

@@ -8,6 +8,13 @@ the provider adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ## [Unreleased]
 
 ### Added
+- **`browser_destination_recording` on `ferentin_endpoint_policy_settings`**
+  (ferentin-net/ferentin-platform#3830): `on` records which sites AI agents ask
+  to open in a browser on people's devices, host only. `off` is the default.
+  Sent only when configured. The platform refuses turning it on with 409 until
+  every active device in the scope reads the setting, and that refusal is
+  reported as fleet readiness rather than a name clash.
+  `ferentin_endpoint_policy_settings_scopes` reports it.
 - **Managed skills** (ferentin-net/ferentin-platform#3741): `ferentin_managed_skill`
   uploads a skill folder and plans a new version when a file in it changes,
   `ferentin_managed_skill_assignment` sends it to device groups, and

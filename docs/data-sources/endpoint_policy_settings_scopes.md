@@ -42,6 +42,7 @@ output "enforcing_scopes" {
 
 Read-Only:
 
+- `browser_destination_recording` (String)
 - `credential_protection` (String)
 - `default_destination_action` (String)
 - `device_group_id` (String) The group this row overrides. Null on the tenant default.
