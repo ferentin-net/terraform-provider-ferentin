@@ -33,7 +33,7 @@ One policy with the `US_PII` and `FINANCIAL` detector profiles, on three device 
 
   | Scope | Enforced on |
   | --- | --- |
-  | Tool calls | Claude Code, Codex, Cursor (agent 1.2.65) and GitHub Copilot (agent 1.2.72). MCP tool arguments are scanned on Claude Code and Cursor from agent 1.2.72 |
+  | Tool calls | Claude Code, Codex, Cursor (agent 1.2.65) and GitHub Copilot (agent 1.2.72). MCP tool arguments are scanned on Claude Code and Cursor from agent 1.2.72, and on Codex in agent releases later than 1.6.78 |
   | Prompts | Claude Code (agent 1.2.63) and Cursor (agent 1.2.65) |
   | Tool output | Claude Code (agent 1.2.63) and Codex (agent 1.5.5). From agent 1.5.8, the results of local stdio MCP servers that run through `ferentin-mcp`, whatever the client |
 
@@ -214,8 +214,8 @@ The first calls after a new policy lands may pass while the device compiles its 
 ## What it does not cover
 
 - **A blocked prompt stays on the developer's disk.** Claude Code writes the prompt to its session file before the hook runs, and Cursor keeps it in its local databases. It does not reach the model.
-- **A large call is scanned in part.** The first 64 KiB of a file write, fetch or MCP call's arguments is scanned, and the rest passes. `tool_input_unscanned_action = "block"` denies an MCP call whose arguments could not be scanned whole, on Claude Code and Cursor.
-- **Codex and GitHub Copilot MCP arguments are not read**, so a card number in an MCP call from those agents passes. Their shell commands are scanned.
+- **A large call is scanned in part.** The first 64 KiB of a file write, fetch or MCP call's arguments is scanned, and the rest passes. `tool_input_unscanned_action = "block"` denies an MCP call whose arguments could not be scanned whole, on Claude Code and Cursor and, in agent releases later than 1.6.78, on Codex. From agent 1.5.2 it also denies a shell command that could not be scanned whole, on every agent where the device can block. A cut file write or fetch still runs.
+- **GitHub Copilot MCP arguments are not read**, and neither are Codex's up to agent 1.6.78, so a card number in an MCP call from those agents passes. Their shell commands are scanned.
 - **Encoded or split values are not found.** An agent that base64-encodes a value, or builds it from pieces, gets past a pattern detector.
 - **Tool output is enforced on Claude Code, Codex and local MCP servers that run through `ferentin-mcp` only.** Other agents' own tools, remote MCP servers and local servers left unwrapped pass their output unchanged, and Claude Code's own telemetry export still records the original output.
 

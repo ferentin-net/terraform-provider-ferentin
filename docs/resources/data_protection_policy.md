@@ -155,9 +155,9 @@ resource "ferentin_data_protection_policy" "a2a_pii" {
 - `fpe_key_id` (String) Key identifier for format-preserving encryption. Required by the platform when any effect is `tokenize`.
 - `priority` (Number) Evaluation priority (1 = highest). Defaults to 100.
 - `tenant_id` (String)
-- `tool_input_unscanned_action` (String) With `apply_to_tool_input`: what a device does with an MCP tool call whose arguments it could not scan whole (cut to fit its hook frame, or past the agent's 1 MiB payload limit from agent 1.2.74). `allow` runs the call and records it as too large; `block` denies it with its own message, never reported as a detection. Omit to keep the current value (`allow` on a new policy).
+- `tool_input_unscanned_action` (String) With `apply_to_tool_input`: what a device does with an MCP tool call whose arguments it could not scan whole (cut to fit its hook frame, or past the agent's 1 MiB payload limit from agent 1.2.74), or from agent 1.5.2 a shell command. `allow` runs the call and records it as too large; `block` denies it with its own message, never reported as a detection. Omit to keep the current value (`allow` on a new policy).
 
-~> Acts only on Claude Code and Cursor; Codex, Copilot and Antigravity accept it and do nothing. It covers MCP call arguments only (not shell commands, file writes or fetches), and only while the policy has a tool-input detector that blocks or redacts.
+~> For MCP arguments it acts on Claude Code and Cursor and, in agent releases later than 1.6.78, on Codex. For shell commands it acts on every agent where the device can block. It never covers file writes or fetches, and acts only while the device has a tool-input detector that blocks or redacts.
 - `tool_output_unscanned_action` (String) With `apply_to_tool_output`: what a device does with tool output it knows it could not scan (over its size cap, or out of scan time). `pass` lets it through and counts it; `withhold` replaces it with a notice. Best effort through an agent's hook: output the agent itself lets through (its own hook timeout) reaches the model regardless. `ferentin-mcp` (agent 1.5.8+) withholds an MCP result it could not scan whatever this is set to, `pass` included. Default `pass`.
 - `tweak_scope` (String) FPE tweak scope: `conversation` / `request` / `tenant`. Defaults to `conversation`.
 

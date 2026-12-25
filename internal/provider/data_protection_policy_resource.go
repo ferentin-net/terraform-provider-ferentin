@@ -273,12 +273,13 @@ func (r *DataProtectionPolicyResource) Schema(_ context.Context, _ resource.Sche
 			"tool_input_unscanned_action": schema.StringAttribute{
 				MarkdownDescription: "With `apply_to_tool_input`: what a device does with an MCP tool call whose " +
 					"arguments it could not scan whole (cut to fit its hook frame, or past the agent's 1 MiB " +
-					"payload limit from agent 1.2.74). `allow` runs the call and records it as too large; " +
-					"`block` denies it with its own message, never reported as a detection. Omit to keep the " +
-					"current value (`allow` on a new policy).\n\n" +
-					"~> Acts only on Claude Code and Cursor; Codex, Copilot and Antigravity accept it and do " +
-					"nothing. It covers MCP call arguments only (not shell commands, file writes or fetches), " +
-					"and only while the policy has a tool-input detector that blocks or redacts.",
+					"payload limit from agent 1.2.74), or from agent 1.5.2 a shell command. `allow` runs the " +
+					"call and records it as too large; `block` denies it with its own message, never " +
+					"reported as a detection. Omit to keep the current value (`allow` on a new policy).\n\n" +
+					"~> For MCP arguments it acts on Claude Code and Cursor and, in agent releases later than " +
+					"1.6.78, on Codex. For shell commands it acts on every agent where the device can block. " +
+					"It never covers file writes or fetches, and acts only while the device has a tool-input " +
+					"detector that blocks or redacts.",
 				// No Default — see the A2A scopes below.
 				Optional: true, Computed: true,
 				PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},

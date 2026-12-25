@@ -42,6 +42,10 @@ the provider adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   empty. A privileged identity change now also names the LLM providers it pauses.
 
 ### Fixed
+- **What data protection scans on Codex** (ferentin-net/ferentin-platform#3839):
+  the guide and `tool_input_unscanned_action` say that MCP call arguments are
+  scanned on Codex in agent releases later than 1.6.78, and that the setting has
+  covered shell commands since agent 1.5.2. Documentation only.
 - `ferentin_llm_provider`: changing `model_constraints` erased every other
   stored provider option, such as a Bedrock role ARN or a Vertex project.
   Removing `model_constraints` now removes it instead of failing the apply. An
