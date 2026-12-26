@@ -13,10 +13,10 @@ ignore:
           or websocket surface.
           Upstream (vmihailenco/msgpack) has had no commits since 2023-10-26 and
           Snyk's advisory explicitly states there is no fixed version, so an
-          upgrade is not available. Re-checked 2026-09-27: v5.4.1 is still the
+          upgrade is not available. Re-checked 2026-12-26: v5.4.1 is still the
           latest release, and terraform-plugin-go v0.31.0 (latest) still depends
           on it. Re-evaluate when HashiCorp swaps the serializer or a maintained
           fork appears.
-        expires: '2026-12-27T00:00:00.000Z'
+        expires: '2027-03-27T00:00:00.000Z'
         created: '2026-05-13T00:00:00.000Z'
 patch: {}
