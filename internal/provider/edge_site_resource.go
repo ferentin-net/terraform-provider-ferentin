@@ -179,14 +179,17 @@ func (r *EdgeSiteResource) Schema(_ context.Context, _ resource.SchemaRequest, r
 				Computed:            true,
 			},
 			"allow_http_upstream": schema.BoolAttribute{
-				MarkdownDescription: "When true, service-edge accepts `http://` (cleartext) for customer LLM / MCP " +
-					"upstream URLs. Default `false` (https-only). See platform #662.",
+				MarkdownDescription: "When true, service-edge accepts `http://` (cleartext) for customer LLM provider " +
+					"URLs and `edge_routed` MCP server URLs. A `public` MCP server always needs https. " +
+					"Default `false` (https-only). See platform #662.",
 				Optional: true,
 				Computed: true,
 				Default:  booldefault.StaticBool(false),
 			},
 			"verify_upstream_tls": schema.BoolAttribute{
-				MarkdownDescription: "When false, service-edge skips TLS verification on customer upstream calls. " +
+				MarkdownDescription: "When false, service-edge skips TLS verification on calls to customer LLM " +
+					"providers and `edge_routed` MCP servers. A `public` MCP server is always verified, so an " +
+					"internal server with a private certificate must be `edge_routed`. " +
 					"Default `true` (strict). See platform #662.",
 				Optional: true,
 				Computed: true,

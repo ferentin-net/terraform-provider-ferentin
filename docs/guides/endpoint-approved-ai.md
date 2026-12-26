@@ -2,12 +2,12 @@
 page_title: "Approve AI apps on managed endpoints"
 subcategory: "Guides"
 description: |-
-  Allow the AI providers you sanction, pin one to its signed desktop app, and block the rest on every managed device, with four destination rules and the tenant-default posture.
+  Allow the AI providers you sanction, pin one to its signed desktop app, and block the rest on every managed device, with a short ladder of destination rules and the tenant-default posture.
 ---
 
 # Approve AI apps on managed endpoints
 
-Allow the AI providers you sanction, pin one of them to its signed desktop app, and block the rest, on every managed device in the tenant. The whole policy is four [`ferentin_endpoint_destination_rule`](../resources/endpoint_destination_rule.md) resources and the tenant-default [`ferentin_endpoint_policy_settings`](../resources/endpoint_policy_settings.md) row.
+Allow the AI providers you sanction, pin one of them to its signed desktop app, and block the rest, on every managed device in the tenant. The whole policy is a handful of [`ferentin_endpoint_destination_rule`](../resources/endpoint_destination_rule.md) resources and the tenant-default [`ferentin_endpoint_policy_settings`](../resources/endpoint_policy_settings.md) row.
 
 The configuration is the [`endpoint-approved-ai`](https://github.com/ferentin-net/terraform-provider-ferentin/tree/main/examples/endpoint-approved-ai) example. It uses no device groups and no MCP policies, so it is the place to start. The [`endpoint-fleet`](https://github.com/ferentin-net/terraform-provider-ferentin/tree/main/examples/endpoint-fleet) example builds on it with device groups, an MCP policy, a tool call rule, posture overrides and a staged rollout.
 
@@ -21,6 +21,7 @@ Destination rules are evaluated **on the device**, in ascending `priority`, and 
 | 20 | `allow` | Approved AI: ChatGPT desktop | `api.openai.com`, `.chatgpt.com`, only from the ChatGPT desktop app |
 | 30 | `block` | Block OpenAI outside approved apps | the same OpenAI hosts, from every other app |
 | 40 | `block` | Block unapproved AI | `.deepseek.com` |
+| 50 | `block` | Block LLM router: openrouter | the hosts the AI catalog lists for OpenRouter, from any app |
 | — | `default_destination_action` | When no rule matches | `allow`, until you choose `block` |
 
 ## Before you start
@@ -47,6 +48,8 @@ A bare host (`api.openai.com`) matches that host alone. A leading dot (`.anthrop
 -> Write subdomain patterns as `.example.com`, not `*.example.com`. The two mean the same thing, but endpoint agents without ferentin-endpoint#1246 refuse the `*.` form, and one host an agent refuses makes it refuse the tenant's **whole** endpoint policy and keep its last-known-good one.
 
 `destination_kind = "host"` matches exactly the hosts you list. To match a provider from the platform's AI catalog instead, so that a new provider host is covered without editing the rule, use `destination_kind = "ai_provider"` with a `catalog_slug`.
+
+~> `catalog_slug` names an app, an agent or a router in the endpoint AI catalog, such as `claude-ai`, `chatgpt` or `openrouter`. It is not the vendor slug `ferentin_llm_provider` uses: a rule with `catalog_slug = "openai"` or `"anthropic"` is accepted and matches nothing.
 
 ## 2. Pin OpenAI to the ChatGPT desktop app
 
@@ -103,6 +106,27 @@ resource "ferentin_endpoint_destination_rule" "block_unapproved" {
 
 Add hosts here as you find unsanctioned services. Keep blocks below the allows they would otherwise shadow: the first match ends evaluation.
 
+### Block LLM routers
+
+A router such as OpenRouter resells many vendors' models behind one key. A tool pointed at one passes every rule that names a vendor's hosts, so block the routers you do not sanction:
+
+```terraform
+resource "ferentin_endpoint_destination_rule" "block_llm_routers" {
+  for_each = toset(["openrouter"])
+
+  name             = "Block LLM router: ${each.key}"
+  priority         = 50
+  action           = "block"
+  destination_kind = "ai_provider"
+  catalog_slug     = each.key
+  catalog_roles    = ["model_api"]
+}
+```
+
+The catalog has an entry for each of these hosted routers: `openrouter`, `requesty`, `vercel-ai-gateway`, `cloudflare-ai-gateway`, `portkey`, `helicone`, `kilo-gateway`, `opencode-zen`, `poe-api`, `nanogpt`, `huggingface-inference-providers`, `llmgateway-io`, `aimlapi`, `eden-ai`, `zenmux`, `fastrouter`, `abacus-routellm`, `orcarouter`, `302-ai` and `aihubmix`. With `catalog_roles` set, the platform refuses a slug it does not know, so a misspelled router fails the apply.
+
+A block covers everything on the router's hosts. For OpenRouter, Kilo Gateway, OpenCode Zen, NanoGPT, ZenMux, Abacus.AI RouteLLM, OrcaRouter and AIHubMix that includes a website or an app of their own. `cloudflare-ai-gateway` does not cover the gateway's REST path on `api.cloudflare.com`, which every Cloudflare product shares. Self-hosted gateways such as LiteLLM have no fixed host: list yours in the rule above.
+
 ## 4. Set the fallthrough
 
 ```terraform
@@ -149,7 +173,7 @@ Change one at a time, and activate after each apply.
 
 ## Removing it
 
-`terraform destroy` deletes the four rules. It does **not** reset the tenant-default posture: the platform refuses to delete the row every device resolves through, so Terraform drops it from state and the fleet keeps the last applied posture. To leave the fleet permissive, apply `default_destination_action = "allow"` and `unnamed_flow_block_enabled = false` first, activate, then destroy.
+`terraform destroy` deletes the rules. It does **not** reset the tenant-default posture: the platform refuses to delete the row every device resolves through, so Terraform drops it from state and the fleet keeps the last applied posture. To leave the fleet permissive, apply `default_destination_action = "allow"` and `unnamed_flow_block_enabled = false` first, activate, then destroy.
 
 ## Next
 
@@ -171,6 +195,7 @@ Change one at a time, and activate after each apply.
 #   20  allow  OpenAI, only from the ChatGPT desktop app (by Apple Team ID)
 #   30  block  OpenAI from everything else (browsers, scripts, other apps)
 #   40  block  DeepSeek
+#   50  block  LLM routers (OpenRouter), one rule for each
 #
 # Everything no rule matches falls through to the tenant-default posture's
 # `default_destination_action` (allow, unless you set it to block).
@@ -243,6 +268,21 @@ resource "ferentin_endpoint_destination_rule" "block_unapproved" {
   destination_hosts = var.blocked_hosts
 }
 
+# A router resells many vendors' models behind one key, so a tool pointed at one
+# passes the rules above. Each router has its own entry in the endpoint AI
+# catalog, which knows its hosts. catalog_roles makes the platform refuse a slug
+# it does not know; without it, a misspelled slug would match nothing.
+resource "ferentin_endpoint_destination_rule" "block_llm_routers" {
+  for_each = var.blocked_llm_routers
+
+  name             = "Block LLM router: ${each.key}"
+  priority         = 50
+  action           = "block"
+  destination_kind = "ai_provider"
+  catalog_slug     = each.key
+  catalog_roles    = ["model_api"]
+}
+
 # The tenant-default posture row, which every device (grouped or not) resolves
 # through. This is an upsert: on a tenant that already has posture, apply
 # ADOPTS the row instead of failing. Read the first plan before approving it,
@@ -264,12 +304,12 @@ resource "ferentin_endpoint_policy_settings" "default" {
 output "rule_ladder" {
   description = "Destination rules in evaluation order. First match wins, so read top down."
   value = sort([
-    for r in [
+    for r in concat([
       ferentin_endpoint_destination_rule.approved_anthropic,
       ferentin_endpoint_destination_rule.approved_chatgpt_desktop,
       ferentin_endpoint_destination_rule.block_openai_elsewhere,
       ferentin_endpoint_destination_rule.block_unapproved,
-    ] : format("%04d %-5s %s", r.priority, r.action, r.name)
+    ], values(ferentin_endpoint_destination_rule.block_llm_routers)) : format("%04d %-5s %s", r.priority, r.action, r.name)
   ])
 }
 

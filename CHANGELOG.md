@@ -8,6 +8,10 @@ the provider adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 ## [Unreleased]
 
 ### Added
+- **Examples for the new endpoint AI catalog entries**: block hosted LLM routers
+  such as OpenRouter, which pass every rule that names a vendor's hosts, and
+  block personal Antigravity plans. The approved AI guide and example gain a
+  router rule. A platform without these catalog entries refuses the rules.
 - **`agent_flow_recording` on `ferentin_endpoint_policy_settings`**
   (ferentin-net/ferentin-platform#3840): `off` stops recording the connections
   of the AI agents a scope allows. `on` is the default. Recording allows and
@@ -48,6 +52,15 @@ the provider adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   empty. A privileged identity change now also names the LLM providers it pauses.
 
 ### Fixed
+- **Endpoint rules in the docs named catalog slugs that do not exist.** The
+  `ferentin_endpoint_destination_rule` docs and the `complete` and
+  `endpoint-fleet` examples used `catalog_slug = "openai"` and `"anthropic"`,
+  which are LLM provider slugs. The platform accepts them, but the endpoint AI
+  catalog has neither, so the rule matches nothing and a `block` blocks nothing.
+  **Check your own rules:** use `chatgpt` or `codex-cli`, and `claude-ai` or
+  `claude-code`. The ChatGPT examples also named only `com.openai.chat`, which
+  misses the app downloaded from OpenAI (`com.openai.codex`). Documentation and
+  examples only.
 - **What data protection scans on Codex** (ferentin-net/ferentin-platform#3839):
   the guide and `tool_input_unscanned_action` say that MCP call arguments are
   scanned on Codex in agent releases later than 1.6.78, and that the setting has
@@ -61,6 +74,27 @@ the provider adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   provider fails the plan, because the platform never stored the key.
 - Deleting an identity that is still in use says what uses it, instead of
   suggesting that its name is taken.
+
+### Platform changes
+These change what an existing configuration does. The provider behaves as before.
+- `ferentin_edge_site`: `verify_upstream_tls = false` and
+  `allow_http_upstream = true` no longer cover `public` MCP servers
+  (ferentin-net/ferentin-platform#3828). An internal server registered as
+  `public` with a private certificate or an `http://` URL stops working when the
+  edge upgrades. Make it `edge_routed`.
+- `ferentin_llm_provider`: with `model_constraints` set to `mode = "all"` or
+  `"blocklist"`, the cloud gateway now serves the models. It used to answer 403
+  for every one (ferentin-net/ferentin-platform#3823).
+- Policy criteria: a condition on `email` ignores case, whatever
+  `case_sensitive` says (ferentin-net/ferentin-platform#3800). On managed
+  devices this starts with endpoint agent 1.6.78.
+- `ferentin_endpoint_destination_rule`: a rule on `antigravity` or
+  `antigravity-ide` without `catalog_roles` matched nothing. It now matches the
+  hosts Google documents for them, with no activation. One on `antigravity-cli`
+  covers more hosts (ferentin-net/ferentin-platform#3840).
+- `ferentin_endpoint_agent_approval`: a `block` on `chatgpt` now also stops the
+  app from starting, from endpoint agent 1.6.76
+  (ferentin-net/ferentin-platform#3833).
 
 ## [0.1.1] - 2026-12-16
 

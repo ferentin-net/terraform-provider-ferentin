@@ -151,7 +151,7 @@ Required:
 
 Optional:
 
-- `case_sensitive` (Boolean) For string operations. Platform defaults to `true` when omitted.
+- `case_sensitive` (Boolean) For string operations. Platform defaults to `true` when omitted. A condition on `email` ignores case whatever this says; on a managed device, from endpoint agent 1.6.78.
 - `description` (String) Optional description.
 - `value` (String) JSON-encoded value to compare against. Examples: `jsonencode("legal")`, `jsonencode(["a","b"])`, `jsonencode(100)`.
 - `value_type` (String) Optional type hint for the value (`string`, `int`, `list`, …). The platform defaults it to `string` when unset.

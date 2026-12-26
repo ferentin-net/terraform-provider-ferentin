@@ -80,10 +80,10 @@ variable "sanctioned_providers" {
   type = map(object({
     priority = number
   }))
-  description = "AI-catalog slugs allowed fleet-wide, keyed by slug. Priority sets the rung on the evaluation ladder: keep it below the carve-out (5) and the contractor block (10), and above the catch-all (100)."
+  description = "Endpoint AI-catalog slugs allowed fleet-wide, keyed by slug (claude-ai, chatgpt, cursor, …). They name apps and agents, not LLM vendors: a slug the catalog does not have, such as anthropic, matches nothing. Priority sets the rung on the evaluation ladder: keep it below the carve-out (5) and the contractor block (10), and above the catch-all (100)."
 
   default = {
-    anthropic = { priority = 20 }
+    claude-ai = { priority = 20 }
   }
 }
 

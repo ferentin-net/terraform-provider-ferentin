@@ -16,16 +16,21 @@ resource "ferentin_device_group" "engineering" {
 
 # 1. Block ChatGPT outright for contractors, and only for the ChatGPT desktop
 #    app (a browser hitting the same host is a different code identity).
+#
+#    catalog_slug names an entry of the endpoint AI catalog: "chatgpt", not the
+#    LLM provider slug "openai", which would match nothing here.
 resource "ferentin_endpoint_destination_rule" "block_chatgpt_for_contractors" {
   name        = "block-chatgpt-contractors"
   description = "Contractors may not use the ChatGPT desktop app"
   priority    = 10
 
   destination_kind = "ai_provider"
-  catalog_slug     = "openai"
+  catalog_slug     = "chatgpt"
   action           = "block"
 
-  app_bundle_ids   = ["com.openai.chat"]
+  # The app downloaded from OpenAI is com.openai.codex. The Mac App Store build
+  # and ChatGPT Classic are com.openai.chat.
+  app_bundle_ids   = ["com.openai.codex", "com.openai.chat"]
   device_group_ids = [ferentin_device_group.contractors.group_id]
 }
 
@@ -38,7 +43,7 @@ resource "ferentin_endpoint_destination_rule" "allow_claude_for_engineering" {
   priority = 20
 
   destination_kind = "ai_provider"
-  catalog_slug     = "anthropic"
+  catalog_slug     = "claude-ai"
   action           = "allow"
 
   app_bundle_ids   = ["com.anthropic.claudefordesktop"]
@@ -74,7 +79,7 @@ resource "ferentin_endpoint_destination_rule" "allow_chatgpt_for_legal" {
   priority    = 5
 
   destination_kind = "ai_provider"
-  catalog_slug     = "openai"
+  catalog_slug     = "chatgpt"
   action           = "allow"
 
   device_group_ids    = [ferentin_device_group.engineering.group_id]
@@ -93,10 +98,10 @@ resource "ferentin_endpoint_destination_rule" "allow_chatgpt_for_legal" {
     {
       operator = "AND"
       conditions = [{
-        field          = "email"
-        operator       = "ends_with"
-        value          = jsonencode("@legal.example.com")
-        case_sensitive = false
+        # email always ignores case, so this needs no case_sensitive = false.
+        field    = "email"
+        operator = "ends_with"
+        value    = jsonencode("@legal.example.com")
       }]
     },
   ]
@@ -114,7 +119,7 @@ resource "ferentin_endpoint_destination_rule" "allow_claude_on_compliant_devices
   priority = 15
 
   destination_kind = "ai_provider"
-  catalog_slug     = "anthropic"
+  catalog_slug     = "claude-ai"
   action           = "allow"
 
   app_bundle_ids   = ["com.anthropic.claudefordesktop"]
@@ -136,5 +141,35 @@ resource "ferentin_endpoint_destination_rule" "block_claude_code_connector_proxy
   destination_kind = "ai_provider"
   catalog_slug     = "claude-code"
   catalog_roles    = ["mcp_proxy"]
+  action           = "block"
+}
+
+# 7. Block LLM routers. A router resells many vendors' models behind one key, so
+#    a tool pointed at one passes every rule that names a vendor's hosts. Each
+#    has its own catalog entry. Some serve their website on the same host, which
+#    the block covers too (openrouter.ai, for one).
+resource "ferentin_endpoint_destination_rule" "block_llm_routers" {
+  for_each = toset(["openrouter", "requesty", "vercel-ai-gateway"])
+
+  name     = "block-router-${each.key}"
+  priority = 50
+
+  destination_kind = "ai_provider"
+  catalog_slug     = each.key
+  catalog_roles    = ["model_api"]
+  action           = "block"
+}
+
+# 8. Block personal Antigravity plans. The app, the IDE and the CLI share these
+#    hosts, so one rule covers all three. Gemini Team plans and Google Workspace
+#    pay-as-you-go use them too: write this rule only if your organization uses
+#    Gemini Enterprise or Google Cloud project billing exclusively.
+resource "ferentin_endpoint_destination_rule" "block_personal_antigravity" {
+  name     = "block-personal-antigravity"
+  priority = 60
+
+  destination_kind = "ai_provider"
+  catalog_slug     = "antigravity"
+  catalog_roles    = ["model_api_personal"]
   action           = "block"
 }

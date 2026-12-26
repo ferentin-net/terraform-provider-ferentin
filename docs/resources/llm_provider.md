@@ -175,8 +175,8 @@ resource "ferentin_llm_provider" "vertex" {
 
 Required:
 
-- `mode` (String) Set to `"allowlist"` and provide `models`. The platform accepts other modes for advanced use cases but `allowlist` is the supported shape for the Terraform provider.
+- `mode` (String) `allowlist` serves only the models in `models`, and nothing when the list is empty. `blocklist` serves every model of the provider except those in `models`, which also covers their dated snapshots and `-latest` aliases. `all` serves every model of the provider.
 
 Optional:
 
-- `models` (List of String) Model IDs that this instance is permitted to serve. E.g. `["gpt-5.5"]` to pin a single model, or `["gpt-5.5", "gpt-4o"]` to allow a small set.
+- `models` (List of String) Model IDs that `mode` allows or blocks. E.g. `["gpt-5.5"]` with `allowlist` to pin a single model, or `["gpt-5.5", "gpt-4o"]` to allow a small set.

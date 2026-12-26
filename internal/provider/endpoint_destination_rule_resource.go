@@ -277,14 +277,24 @@ func (r *EndpointDestinationRuleResource) Schema(_ context.Context, _ resource.S
 				Validators: []validator.String{stringvalidator.OneOf("ai_provider", "host")},
 			},
 			"catalog_slug": schema.StringAttribute{
-				MarkdownDescription: "AI-catalog slug (e.g. `openai`, `anthropic`). **Required when " +
-					"`destination_kind = \"ai_provider\"`.**",
+				MarkdownDescription: "Slug of an entry in the platform's endpoint AI catalog, which lists AI apps, " +
+					"agents and LLM routers: `chatgpt`, `claude-ai`, `claude-code`, `codex-cli`, `cursor`, " +
+					"`antigravity`, `openrouter`. **Required when `destination_kind = \"ai_provider\"`.**\n\n" +
+					"~> **Not an LLM provider slug.** `openai` and `anthropic` name entries of the separate " +
+					"catalog behind `ferentin_llm_provider`. The platform accepts a slug that the endpoint " +
+					"catalog does not have, and the rule then matches nothing: a `block` blocks nothing. Use " +
+					"`chatgpt` or `codex-cli` for OpenAI, and `claude-ai` or `claude-code` for Anthropic. A " +
+					"rule that also sets `catalog_roles` is refused instead.\n\n" +
+					"The rule matches the entry's hosts, not its app, so it also reaches other apps that use " +
+					"those hosts. For example, `antigravity`, `antigravity-ide` and `antigravity-cli` share " +
+					"theirs. Narrow it with `app_bundle_ids`, `app_signing_ids` or `app_team_ids`.",
 				Optional: true,
 			},
 			"catalog_roles": schema.SetAttribute{
 				MarkdownDescription: "Only with `destination_kind = \"ai_provider\"`: the catalog host roles " +
 					"the rule covers, so it applies to some of the agent's hosts rather than all of them — " +
-					"for example `[\"model_api\"]` blocks the model API but not the auto-updater. One of " +
+					"for example `[\"model_api\"]` blocks the model API but not the auto-updater, and " +
+					"`[\"model_api_personal\"]` on `antigravity` or `vscode` blocks personal plans. One of " +
 					"`model_api`, `model_api_personal`, `app`, `auth`, `updater`, `mcp_proxy`, `telemetry`, " +
 					"`extensions`, `indexing`, `cloud_agent`, `session_sync`. Unset or empty covers every host " +
 					"the agent's catalog entry lists.\n\n" +

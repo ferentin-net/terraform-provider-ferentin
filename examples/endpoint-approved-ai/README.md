@@ -1,8 +1,8 @@
 # Approved AI on managed endpoints
 
 Allow the AI providers you sanction, pin one of them to its signed desktop app,
-and block the rest, on every managed device in the tenant. Four destination
-rules and the tenant-default posture, with no device groups and no MCP
+and block the rest, on every managed device in the tenant. A short ladder of
+destination rules and the tenant-default posture, with no device groups and no MCP
 rules. Start here; [`../endpoint-fleet/`](../endpoint-fleet/) adds groups,
 MCP rules, posture overrides and a staged rollout.
 
@@ -16,7 +16,7 @@ guide.
 examples/endpoint-approved-ai/
 ├── README.md
 ├── main.tf        # the rule ladder, the tenant-default posture, two outputs
-└── variables.tf   # team IDs, blocked hosts, default action, unnamed-flow block, MCP gateway
+└── variables.tf   # team IDs, blocked hosts and routers, default action, unnamed-flow block, MCP gateway
 ```
 
 ## The rule ladder
@@ -31,11 +31,18 @@ rules are evaluated **on the device, first match wins by ascending
 | 20 | `allow` | Approved AI: ChatGPT desktop | `api.openai.com`, `.chatgpt.com`, only from apps signed by `chatgpt_team_ids` |
 | 30 | `block` | Block OpenAI outside approved apps | the same OpenAI hosts, from every other app |
 | 40 | `block` | Block unapproved AI | `blocked_hosts` (`.deepseek.com` by default) |
+| 50 | `block` | Block LLM router: … | one rule for each of `blocked_llm_routers` (`openrouter` by default) |
 
 Rules 20 and 30 are a pair: a narrow allow above a broad block on the same
 hosts. Together they mean *OpenAI from the ChatGPT app, and nowhere else*:
 not from a browser, `curl` or another app. Swap their priorities and the block
 wins for everyone.
+
+A router such as OpenRouter resells many vendors' models behind one key, so a
+tool pointed at one passes every rule that names a vendor's hosts. Rule 50
+blocks the ones you name. Some serve their website on the same host
+(`openrouter.ai` does), and the block covers it. Self-hosted gateways such as
+LiteLLM have no fixed host: add yours to `blocked_hosts`.
 
 Traffic no rule matches gets the tenant's `default_destination_action`, set on
 [`ferentin_endpoint_policy_settings`](../../docs/resources/endpoint_policy_settings.md).

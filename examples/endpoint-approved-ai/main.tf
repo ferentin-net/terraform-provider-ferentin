@@ -8,6 +8,7 @@
 #   20  allow  OpenAI, only from the ChatGPT desktop app (by Apple Team ID)
 #   30  block  OpenAI from everything else (browsers, scripts, other apps)
 #   40  block  DeepSeek
+#   50  block  LLM routers (OpenRouter), one rule for each
 #
 # Everything no rule matches falls through to the tenant-default posture's
 # `default_destination_action` (allow, unless you set it to block).
@@ -80,6 +81,21 @@ resource "ferentin_endpoint_destination_rule" "block_unapproved" {
   destination_hosts = var.blocked_hosts
 }
 
+# A router resells many vendors' models behind one key, so a tool pointed at one
+# passes the rules above. Each router has its own entry in the endpoint AI
+# catalog, which knows its hosts. catalog_roles makes the platform refuse a slug
+# it does not know; without it, a misspelled slug would match nothing.
+resource "ferentin_endpoint_destination_rule" "block_llm_routers" {
+  for_each = var.blocked_llm_routers
+
+  name             = "Block LLM router: ${each.key}"
+  priority         = 50
+  action           = "block"
+  destination_kind = "ai_provider"
+  catalog_slug     = each.key
+  catalog_roles    = ["model_api"]
+}
+
 # The tenant-default posture row, which every device (grouped or not) resolves
 # through. This is an upsert: on a tenant that already has posture, apply
 # ADOPTS the row instead of failing. Read the first plan before approving it,
@@ -101,12 +117,12 @@ resource "ferentin_endpoint_policy_settings" "default" {
 output "rule_ladder" {
   description = "Destination rules in evaluation order. First match wins, so read top down."
   value = sort([
-    for r in [
+    for r in concat([
       ferentin_endpoint_destination_rule.approved_anthropic,
       ferentin_endpoint_destination_rule.approved_chatgpt_desktop,
       ferentin_endpoint_destination_rule.block_openai_elsewhere,
       ferentin_endpoint_destination_rule.block_unapproved,
-    ] : format("%04d %-5s %s", r.priority, r.action, r.name)
+    ], values(ferentin_endpoint_destination_rule.block_llm_routers)) : format("%04d %-5s %s", r.priority, r.action, r.name)
   ])
 }
 

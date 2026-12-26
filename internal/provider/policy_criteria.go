@@ -156,9 +156,11 @@ func criteriaSchemaAttribute(o criteriaSchemaOptions) schema.ListNestedAttribute
 								Computed: true,
 							},
 							"case_sensitive": schema.BoolAttribute{
-								MarkdownDescription: "For string operations. Platform defaults to `true` when omitted.",
-								Optional:            true,
-								Computed:            true,
+								MarkdownDescription: "For string operations. Platform defaults to `true` when omitted. " +
+									"A condition on `email` ignores case whatever this says; on a managed device, " +
+									"from endpoint agent 1.6.78.",
+								Optional: true,
+								Computed: true,
 							},
 							"description": schema.StringAttribute{
 								MarkdownDescription: "Optional description.",

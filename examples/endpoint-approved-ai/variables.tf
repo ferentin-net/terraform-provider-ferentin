@@ -29,6 +29,23 @@ variable "blocked_hosts" {
   default     = [".deepseek.com"]
 }
 
+variable "blocked_llm_routers" {
+  type        = set(string)
+  description = <<-EOT
+    LLM routers blocked on every device, as endpoint AI-catalog slugs. The
+    catalog has:
+
+      openrouter, requesty, vercel-ai-gateway, cloudflare-ai-gateway, portkey,
+      helicone, kilo-gateway, opencode-zen, poe-api, nanogpt,
+      huggingface-inference-providers, llmgateway-io, aimlapi, eden-ai, zenmux,
+      fastrouter, abacus-routellm, orcarouter, 302-ai, aihubmix
+
+    Some serve their website or their own app on the same hosts, and the block
+    covers those too. An empty set creates no rule.
+  EOT
+  default     = ["openrouter"]
+}
+
 variable "default_destination_action" {
   type        = string
   description = <<-EOT

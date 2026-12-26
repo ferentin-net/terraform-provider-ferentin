@@ -96,8 +96,11 @@ func (r *EndpointAgentApprovalResource) Schema(_ context.Context, _ resource.Sch
 			"also refuses the agent's start, by " +
 			"its signature or by a code hash Ferentin collected from its releases, when the agent's catalog " +
 			"entry has detection on and lists either. An agent already running keeps running until its next " +
-			"start. A `block` on a command-line agent also stops the desktop apps that run it, such as " +
-			"Claude Desktop's Claude Code sessions. Only a decision refuses a start: " +
+			"start. A Mac where the endpoint agent lacks Full Disk Access refuses no start.\n\n" +
+			"A `block` on a command-line agent also stops the desktop apps that run it, such as " +
+			"Claude Desktop's Claude Code sessions. A `block` on `chatgpt` stops the ChatGPT app " +
+			"downloaded from OpenAI and its earlier name, Codex.app, but not the Mac App Store build or " +
+			"ChatGPT Classic. Only a decision refuses a start: " +
 			"`unapproved_agent_action = \"block\"` turns off MCP servers and never stops an agent " +
 			"from starting.\n\n" +
 			"An agent with no decision falls through to `unapproved_agent_action` on the device's " +

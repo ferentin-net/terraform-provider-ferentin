@@ -93,7 +93,7 @@ locals {
 #
 #     5    allow   OpenAI for legal/compliance      (narrow carve-out)
 #    10    block   ChatGPT desktop for contractors  (population block)
-#    20    allow   Anthropic                        (fleet-wide sanctioned)
+#    20    allow   Claude                           (fleet-wide sanctioned)
 #   100    block   unsanctioned hosts               (catch-all deny)
 #
 # Destination rules allow or block. `steer` is not available on them yet: only
@@ -132,7 +132,7 @@ resource "ferentin_endpoint_destination_rule" "allow_openai_legal" {
   priority    = 5
 
   destination_kind = "ai_provider"
-  catalog_slug     = "openai"
+  catalog_slug     = "chatgpt"
   action           = "allow"
 
   device_group_ids = [local.group_ids["engineering"]]
@@ -161,10 +161,12 @@ resource "ferentin_endpoint_destination_rule" "block_chatgpt_contractors" {
   priority    = 10
 
   destination_kind = "ai_provider"
-  catalog_slug     = "openai"
+  catalog_slug     = "chatgpt"
   action           = "block"
 
-  app_bundle_ids   = ["com.openai.chat"]
+  # The app downloaded from OpenAI is com.openai.codex. The Mac App Store build
+  # and ChatGPT Classic are com.openai.chat.
+  app_bundle_ids   = ["com.openai.codex", "com.openai.chat"]
   device_group_ids = [local.group_ids["contractors"]]
 }
 

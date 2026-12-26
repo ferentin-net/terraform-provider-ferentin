@@ -88,7 +88,7 @@ output "us_east_synthetic_id" {
 
 ### Optional
 
-- `allow_http_upstream` (Boolean) When true, service-edge accepts `http://` (cleartext) for customer LLM / MCP upstream URLs. Default `false` (https-only). See platform #662.
+- `allow_http_upstream` (Boolean) When true, service-edge accepts `http://` (cleartext) for customer LLM provider URLs and `edge_routed` MCP server URLs. A `public` MCP server always needs https. Default `false` (https-only). See platform #662.
 - `bundle_cloud_mcp` (Boolean) When `true` (default), cloud-routed MCP provider instances and their credentials flow into this site's policy bundle. `false` = least-privilege; only edge-routed servers appear. See platform #723.
 - `contact_email` (String) Contact email for site operations.
 - `description` (String) Optional description.
@@ -105,7 +105,7 @@ output "us_east_synthetic_id" {
 - `tenant_id` (String) Tenant UUID this site belongs to. Defaults to the provider-level `tenant_id`; override here to manage multiple tenants from one config.
 - `time_zone` (String) IANA time zone name.
 - `tunnel_url` (String) WebSocket URL for tunnel-agent connections. Overrides the global default.
-- `verify_upstream_tls` (Boolean) When false, service-edge skips TLS verification on customer upstream calls. Default `true` (strict). See platform #662.
+- `verify_upstream_tls` (Boolean) When false, service-edge skips TLS verification on calls to customer LLM providers and `edge_routed` MCP servers. A `public` MCP server is always verified, so an internal server with a private certificate must be `edge_routed`. Default `true` (strict). See platform #662.
 
 ### Read-Only
 

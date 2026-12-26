@@ -225,10 +225,12 @@ resource "ferentin_endpoint_destination_rule" "block_chatgpt_contractors" {
   priority    = 10
 
   destination_kind = "ai_provider"
-  catalog_slug     = "openai"
+  catalog_slug     = "chatgpt"
   action           = "block"
 
-  app_bundle_ids   = ["com.openai.chat"]
+  # The app downloaded from OpenAI is com.openai.codex. The Mac App Store build
+  # and ChatGPT Classic are com.openai.chat.
+  app_bundle_ids   = ["com.openai.codex", "com.openai.chat"]
   device_group_ids = [ferentin_device_group.contractors.group_id]
 }
 
@@ -247,9 +249,9 @@ resource "ferentin_endpoint_destination_rule" "allow_anthropic" {
   # These are two different catalogs: the LLM data source reads the LLM
   # provider catalog (what a ferentin_llm_provider binding consumes), while
   # this field is an `ai_platform_catalog` slug the endpoint agent resolves
-  # hosts from. They happen to agree on "anthropic"; wiring one to the other
-  # would assert a guarantee the platform does not make.
-  catalog_slug = "anthropic"
+  # hosts from. That catalog lists apps and agents, not vendors: it has no
+  # "anthropic", and a rule naming one would match nothing.
+  catalog_slug = "claude-ai"
   action       = "allow"
 }
 
