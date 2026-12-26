@@ -1,5 +1,5 @@
 {
-  "note": "Cross-language destination rule host vectors (ferentin-platform#3102, #3103). Shared byte-identically with ferentin-endpoint (crates/policy-engine/tests/fixtures/cross_language/). Expectations are hand-authored from the agent's grammar, not recorded from either implementation. `validity`: whether a value is accepted in a destination rule's destination_hosts (valid_rule_host plus validate_list's non-empty and 512-byte bounds). One refused host refuses the whole endpoint policy on the device, so admin-api must refuse at least every value refused here. `matching`: whether a rule host matches a flow's host (host_matches). The console's coverage verdict must answer as the device does.",
+  "note": "Cross-language destination rule host vectors (ferentin-platform#3102, #3103). Shared byte-identically with ferentin-endpoint (crates/policy-engine/tests/fixtures/cross_language/). Expectations are hand-authored from the agent's grammar, not recorded from either implementation. `validity`: whether a value is accepted in a destination rule's destination_hosts (valid_rule_host plus validate_list's non-empty and 512-byte bounds). One refused host refuses the whole endpoint policy on the device, so admin-api must refuse at least every value refused here. `matching`: whether a rule host matches a flow's host (host_matches). The console's coverage verdict must answer as the device does. `filter_host` and `filter_matches`, on every row whose host is not ASCII and on no other: the macOS network filter respells a flow's name to its IDNA spelling, the name the resolver falls back to, before it matches, and answers `filter_matches` where host_matches and the console answer `matches` (ferentin-endpoint#1252). The console still answers as the device does in practice: it only ever sees ASCII hosts, because the device reports the respelled name and intake accepts ASCII only. Every host here has an IDNA spelling; the filter's handling of one without is pinned in its own suite.",
   "schema_version": 1,
   "validity": [
     { "host": "api.openai.com", "valid": true, "why": "A plain hostname." },
@@ -26,7 +26,7 @@
     { "host": "example.com-", "valid": false, "why": "A trailing hyphen." },
     { "host": ".-example.com", "valid": false, "why": "A hyphen right after the dot suffix." },
     { "host": "example.com.", "valid": false, "why": "A trailing dot leaves an empty last label." },
-    { "host": "*.example.com.", "valid": false, "why": "Load-bearing on the device: the Swift filter's *. branch does not trim a trailing dot." },
+    { "host": "*.example.com.", "valid": false, "why": "A trailing dot after a star suffix leaves an empty last label." },
     { "host": "..example.com", "valid": false, "why": "Two leading dots." },
     { "host": "a..example.com", "valid": false, "why": "An empty label." },
     { "host": "https://api.openai.com", "valid": false, "why": "A scheme." },
@@ -58,6 +58,12 @@
     { "pattern": "*.example.com", "host": "API.Example.COM.", "matches": true, "why": "Case and a trailing dot on the host." },
     { "pattern": "*.example.com", "host": "notexample.com", "matches": false, "why": "A suffix is matched on a label boundary." },
     { "pattern": "*.Example.COM", "host": "x.example.com", "matches": true, "why": "Case in the pattern is folded." },
-    { "pattern": "*.example.com", "host": "xexample.com", "matches": false, "why": "The byte before the suffix must be a dot." }
+    { "pattern": "*.example.com", "host": "xexample.com", "matches": false, "why": "The byte before the suffix must be a dot." },
+    { "pattern": "kimi.ai", "host": "\u212Aimi.ai", "matches": false, "filter_host": "kimi.ai", "filter_matches": true, "why": "KELVIN SIGN is not k to an ASCII fold, and the resolver maps it to k, so the filter respells the name before it matches." },
+    { "pattern": "kimi.ai", "host": "\uFF4B\uFF49\uFF4D\uFF49.ai", "matches": false, "filter_host": "kimi.ai", "filter_matches": true, "why": "Fullwidth letters resolve as ASCII. Unicode lowercasing missed them; respelling does not." },
+    { "pattern": "assistant.example", "host": "a\u00DFistant.example", "matches": false, "filter_host": "assistant.example", "filter_matches": true, "why": "The resolver's IDNA is transitional: it queries ss for a sharp s, not punycode, so the filter does too." },
+    { "pattern": "*.example.com", "host": "API.\uFF25xample.com", "matches": false, "filter_host": "api.example.com", "filter_matches": true, "why": "A respelled name is matched like any other, suffix and case included." },
+    { "pattern": "xn--bcher-kva.example", "host": "b\u00FCcher.example", "matches": false, "filter_host": "xn--bcher-kva.example", "filter_matches": true, "why": "Rule hosts are punycode; the filter matches the Unicode spelling an application hands over." },
+    { "pattern": "kimi.ai", "host": "k\u0131mi.ai", "matches": false, "filter_host": "xn--kmi-jua.ai", "filter_matches": false, "why": "A lookalike is a different name: DOTLESS I is not i to the resolver either." }
   ]
 }

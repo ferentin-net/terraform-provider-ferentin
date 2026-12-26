@@ -19,11 +19,11 @@ import (
 // testdata/cross-language/destination-host-vectors.json is a byte-identical
 // copy of ferentin-platform's
 // shared-core/src/test/resources/fixtures/cross-language/destination-host-vectors.json
-// (platform 6e11cd18e, sha256 026e2a1789e43777d48e35e65a9e527124a6a83d541b42cbd38cefb1f829d6b8).
+// (platform 7b402606c, sha256 b09960f5a6d1646525e73dfe5c4824f69b24927d2650cc70ed9ab6fccbcc6636).
 // Refresh it by copying, never by editing: it is the agent's grammar. `make
 // sync-host-vectors` copies it and prints the new hash for
 // destinationHostVectorsSHA256.
-const destinationHostVectorsSHA256 = "026e2a1789e43777d48e35e65a9e527124a6a83d541b42cbd38cefb1f829d6b8"
+const destinationHostVectorsSHA256 = "b09960f5a6d1646525e73dfe5c4824f69b24927d2650cc70ed9ab6fccbcc6636"
 
 type destinationHostVectors struct {
 	SchemaVersion int `json:"schema_version"`
