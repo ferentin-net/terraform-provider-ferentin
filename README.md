@@ -7,11 +7,11 @@ and policies for managed devices with Terraform or OpenTofu.
 
 [Documentation](docs/index.md) · [Examples](examples/) · [Releases](https://github.com/ferentin-net/terraform-provider-ferentin/releases) · [Changelog](CHANGELOG.md)
 
-**Release status:** `v0.1.0` is published on GitHub; registry ingestion failed.
-`v0.2.0`, which includes the packaging fix, is being prepared.
-Public registry availability is pending. The provider is not yet available through
-`terraform init` or `tofu init` from the public registries. To try it before
-publication, follow the [local OpenTofu installation instructions](RELEASE.md#use-with-opentofu-before-registry-publication).
+**Install:** `terraform init` and `tofu init` install the provider from the
+[Terraform Registry](https://registry.terraform.io/providers/ferentin-net/ferentin/latest)
+and the OpenTofu Registry. A new release can take longer to appear in OpenTofu's.
+To use one before then, follow the
+[local OpenTofu installation instructions](RELEASE.md#use-with-opentofu-before-registry-publication).
 
 ## Requirements
 
@@ -27,9 +27,6 @@ CI validates configurations with the latest Terraform and OpenTofu releases
 and the latest patch in each CLI's 1.11 release line.
 
 ## Quick start
-
-The following installation flow applies once the provider is indexed in the
-registries. Before publication, use the local installation instructions above.
 
 [Create an IaC client](#create-an-iac-client) in the admin console, then set
 its credentials and your tenant ID:
