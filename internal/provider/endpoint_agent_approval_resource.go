@@ -291,8 +291,8 @@ func (r *EndpointAgentApprovalResource) Create(ctx context.Context, req resource
 	tenantID := r.resolveTenant(plan.TenantID)
 	slug := plan.CatalogSlug.ValueString()
 
-	// The write is an upsert, so without this check Create would silently
-	// replace a decision someone made in the console.
+	// The write below is create-only, so it cannot replace a decision made in
+	// the console. This read is what can say what that decision is and who made it.
 	existing, err := r.sdk.EndpointAgentApprovals().Get(ctx, tenantID, slug)
 	switch {
 	case err == nil:
@@ -312,7 +312,14 @@ func (r *EndpointAgentApprovalResource) Create(ctx context.Context, req resource
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	got, err := r.sdk.EndpointAgentApprovals().Upsert(ctx, tenantID, slug, "", body)
+	got, err := r.sdk.EndpointAgentApprovals().Create(ctx, tenantID, slug, body)
+	if errors.Is(err, adminapi.ErrPreconditionFailed) {
+		resp.Diagnostics.AddAttributeError(path.Root("catalog_slug"),
+			fmt.Sprintf("%q already has a decision", slug),
+			fmt.Sprintf("Someone saved a decision for %q during this apply, and it was left unchanged. Import "+
+				"it instead of creating it:\n\n  terraform import <address> %s/%s", slug, tenantID, slug))
+		return
+	}
 	if err != nil {
 		addSDKError(&resp.Diagnostics, "Failed to create endpoint agent approval", err)
 		return

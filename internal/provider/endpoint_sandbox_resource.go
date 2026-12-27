@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -378,14 +379,22 @@ func (r *EndpointSandboxResource) Create(ctx context.Context, req resource.Creat
 	if resp.Diagnostics.HasError() {
 		return
 	}
-	// No If-Match on the first write: the platform answers an If-Match against a
-	// tenant that never saved a policy with 412. Adopting the inert policy a
-	// destroy left behind is guarded by its version instead.
-	version := ""
+	// Create-only, so a policy saved in the console since the read above is not
+	// replaced. Adopting the inert policy a destroy left behind is guarded by its
+	// version instead.
+	var got *adminapi.EndpointSandboxPolicy
 	if adopt {
-		version = int64PtrString(existing.Version)
+		got, err = r.sdk.EndpointSandbox().Put(ctx, tenantID, int64PtrString(existing.Version), body)
+	} else {
+		got, err = r.sdk.EndpointSandbox().Create(ctx, tenantID, body)
 	}
-	got, err := r.sdk.EndpointSandbox().Put(ctx, tenantID, version, body)
+	if errors.Is(err, adminapi.ErrPreconditionFailed) {
+		resp.Diagnostics.AddError("The tenant already has an agent sandbox policy",
+			fmt.Sprintf("Someone saved one for tenant %s during this apply, and it was left unchanged. Adopt it "+
+				"instead:\n\n  terraform import ferentin_endpoint_sandbox.<name> %s\n\nor use an `import` block.",
+				tenantID, tenantID))
+		return
+	}
 	if err != nil {
 		addSDKError(&resp.Diagnostics, "Failed to save the endpoint sandbox policy", err)
 		return

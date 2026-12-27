@@ -146,11 +146,11 @@ func TestEndpointSandboxCreate_RefusesExistingPolicy(t *testing.T) {
 // shape under its version, or the resource could never be created again (a
 // replace, a tenant_id change, or destroy then apply).
 func TestEndpointSandboxCreate_AdoptsInertPolicy(t *testing.T) {
-	var putIfMatch string
+	var putIfMatch, putIfNoneMatch string
 	sdk := sandboxSDK(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if r.Method == http.MethodPut {
-			putIfMatch = r.Header.Get("If-Match")
+			putIfMatch, putIfNoneMatch = r.Header.Get("If-Match"), r.Header.Get("If-None-Match")
 			_, _ = w.Write([]byte(`{"configured":true,"version":8,"includeDerivedDomains":true,
 				"tools":{"codex":{"enabled":true,"reach":"enforced"}}}`))
 			return
@@ -171,13 +171,53 @@ func TestEndpointSandboxCreate_AdoptsInertPolicy(t *testing.T) {
 	if putIfMatch != `W/"7"` {
 		t.Errorf("If-Match = %q, want the inert policy's version", putIfMatch)
 	}
+	if putIfNoneMatch != "" {
+		t.Errorf("If-None-Match = %q; adopting a saved policy is not a create", putIfNoneMatch)
+	}
 }
 
-// The first write carries no If-Match, sends the filesystem block with its
+// Someone saved a policy between the read and the write, whether the read found
+// none or found the inert one: nothing reaches state, and the message says to
+// import rather than to refresh (#64).
+func TestEndpointSandboxCreate_RefusesPolicySavedMeanwhile(t *testing.T) {
+	for name, read := range map[string]string{
+		"none":  `{"configured":false,"includeDerivedDomains":true}`,
+		"inert": `{"configured":true,"version":7,"includeDerivedDomains":true,"tools":{"codex":{"enabled":false}}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			sdk := sandboxSDK(t, func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if r.Method == http.MethodPut {
+					w.WriteHeader(http.StatusPreconditionFailed)
+					return
+				}
+				_, _ = w.Write([]byte(read))
+			})
+			s := sandboxSchema(t)
+			plan := tfsdk.Plan{Schema: s, Raw: endpointRuleValue(t, s, map[string]tftypes.Value{
+				"tools": sbTools(t, s, map[string][2]bool{"codex": {true, false}}, true),
+			})}
+			resp := &resource.CreateResponse{State: tfsdk.State{Schema: s,
+				Raw: tftypes.NewValue(s.Type().TerraformType(context.Background()), nil)}}
+			(&EndpointSandboxResource{sdk: sdk, tenantID: fixtureTenantID}).Create(context.Background(),
+				resource.CreateRequest{Plan: plan}, resp)
+			errs := resp.Diagnostics.Errors()
+			if len(errs) != 1 || !strings.Contains(errs[0].Summary(), "already has") ||
+				!strings.Contains(errs[0].Detail(), "terraform import") || strings.Contains(errs[0].Detail(), "refresh") {
+				t.Fatalf("want an import-instead error, got %v", errs)
+			}
+			if !resp.State.Raw.IsNull() {
+				t.Error("a refused create must leave state empty")
+			}
+		})
+	}
+}
+
+// The first write is create-only and carries no If-Match, sends the filesystem block with its
 // denied list, and state keeps the configured spelling of what the platform
 // normalizes.
 func TestEndpointSandboxCreate_WritesAndKeepsSpelling(t *testing.T) {
-	var putIfMatch string
+	var putIfMatch, putIfNoneMatch string
 	var body map[string]any
 	sdk := sandboxSDK(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -185,7 +225,7 @@ func TestEndpointSandboxCreate_WritesAndKeepsSpelling(t *testing.T) {
 			_, _ = w.Write([]byte(`{"configured":false,"includeDerivedDomains":true}`))
 			return
 		}
-		putIfMatch = r.Header.Get("If-Match")
+		putIfMatch, putIfNoneMatch = r.Header.Get("If-Match"), r.Header.Get("If-None-Match")
 		b, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(b, &body)
 		_, _ = w.Write([]byte(`{"configured":true,"version":1,"managedBy":"iac","lastModifiedBy":"iac",
@@ -217,6 +257,9 @@ func TestEndpointSandboxCreate_WritesAndKeepsSpelling(t *testing.T) {
 	}
 	if putIfMatch != "" {
 		t.Errorf("first write sent If-Match %q; a never-saved tenant answers 412", putIfMatch)
+	}
+	if putIfNoneMatch != "*" {
+		t.Errorf("If-None-Match = %q, want *: a first write must not replace a policy", putIfNoneMatch)
 	}
 	fs, _ := body["filesystem"].(map[string]any)
 	if fs == nil || fs["denied"] == nil {

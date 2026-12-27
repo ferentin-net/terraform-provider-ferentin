@@ -135,8 +135,67 @@ func TestEndpointAgentApprovalModifyPlan(t *testing.T) {
 	})
 }
 
-// Create must not overwrite a decision that already exists: the platform's
-// write is an upsert, so the provider checks first and sends no PUT.
+// The read finds no decision, so the write asks for a create and nothing else.
+// If someone decided in between, the platform answers 412: nothing reaches
+// state, and the message says to import rather than to refresh (#64).
+func TestEndpointAgentApprovalCreate_IsCreateOnly(t *testing.T) {
+	for name, status := range map[string]int{
+		"no decision":                  http.StatusOK,
+		"decided since the read above": http.StatusPreconditionFailed,
+	} {
+		t.Run(name, func(t *testing.T) {
+			var puts int
+			var ifNoneMatch, ifMatch string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if r.Method == http.MethodGet {
+					_, _ = w.Write([]byte(`[]`))
+					return
+				}
+				puts++
+				ifNoneMatch, ifMatch = r.Header.Get("If-None-Match"), r.Header.Get("If-Match")
+				w.WriteHeader(status)
+				_, _ = w.Write([]byte(`{"catalogSlug":"cursor","action":"block","version":0}`))
+			}))
+			defer srv.Close()
+			sdk, err := adminapi.NewWithToken(adminapi.SDKOptions{Endpoint: srv.URL, Token: "test"})
+			if err != nil {
+				t.Fatalf("sdk: %v", err)
+			}
+
+			s := agentApprovalSchema(t).Schema
+			plan := tfsdk.Plan{Schema: s, Raw: agentApprovalValue(t, map[string]tftypes.Value{
+				"catalog_slug": tftypes.NewValue(tftypes.String, "cursor"),
+				"action":       tftypes.NewValue(tftypes.String, "block"),
+			})}
+			resp := &resource.CreateResponse{State: tfsdk.State{Schema: s,
+				Raw: tftypes.NewValue(s.Type().TerraformType(context.Background()), nil)}}
+			(&EndpointAgentApprovalResource{sdk: sdk, tenantID: fixtureTenantID}).Create(context.Background(),
+				resource.CreateRequest{Plan: plan}, resp)
+
+			if puts != 1 || ifNoneMatch != "*" || ifMatch != "" {
+				t.Errorf("%d PUTs, If-None-Match %q, If-Match %q; want one create-only PUT", puts, ifNoneMatch, ifMatch)
+			}
+			if status == http.StatusOK {
+				if resp.Diagnostics.HasError() || resp.State.Raw.IsNull() {
+					t.Fatalf("create: %v, state null %v", resp.Diagnostics, resp.State.Raw.IsNull())
+				}
+				return
+			}
+			errs := resp.Diagnostics.Errors()
+			if len(errs) != 1 || !strings.Contains(errs[0].Summary(), "already has a decision") ||
+				!strings.Contains(errs[0].Detail(), "terraform import") || strings.Contains(errs[0].Detail(), "refresh") {
+				t.Fatalf("want an import-instead error, got %v", errs)
+			}
+			if !resp.State.Raw.IsNull() {
+				t.Error("a refused create must leave state empty")
+			}
+		})
+	}
+}
+
+// A decision that already exists is refused from the read, which can name its
+// action and author, and no PUT is sent.
 func TestEndpointAgentApprovalCreate_RefusesExistingDecision(t *testing.T) {
 	var puts int
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

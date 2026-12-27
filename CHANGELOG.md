@@ -52,6 +52,12 @@ the provider adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   empty. A privileged identity change now also names the LLM providers it pauses.
 
 ### Fixed
+- **Creating `ferentin_endpoint_agent_approval` or `ferentin_endpoint_sandbox` no
+  longer overwrites one saved during the apply** (#64): both already refused one
+  that existed when the create started, but replaced one saved in the console a
+  moment later. That create now fails, leaves the saved one unchanged and says to
+  import it. Needs a platform with ferentin-net/ferentin-platform#3869; an older
+  one behaves as before.
 - **Endpoint rules in the docs named catalog slugs that do not exist.** The
   `ferentin_endpoint_destination_rule` docs and the `complete` and
   `endpoint-fleet` examples used `catalog_slug = "openai"` and `"anthropic"`,
