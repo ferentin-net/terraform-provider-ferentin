@@ -7,6 +7,8 @@ the provider adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-27
+
 ### Added
 - **Examples for the new endpoint AI catalog entries**: block hosted LLM routers
   such as OpenRouter, which pass every rule that names a vendor's hosts, and
@@ -1257,6 +1259,7 @@ The breaking changes apply only to configs written against pre-release builds.
   when the user bumps the corresponding `*_wo_version` companion, matching
   the documented rotation contract.
 
-[Unreleased]: https://github.com/ferentin-net/terraform-provider-ferentin/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/ferentin-net/terraform-provider-ferentin/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/ferentin-net/terraform-provider-ferentin/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/ferentin-net/terraform-provider-ferentin/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/ferentin-net/terraform-provider-ferentin/releases/tag/v0.1.0
