@@ -85,6 +85,15 @@ func TestEndpointSandboxValidateConfig(t *testing.T) {
 		"writable denied": {map[string]tftypes.Value{"filesystem": sandboxFS(t, s, []string{"~/.SSH/keys/"}, []string{"~/.ssh"})}, "denied folder"},
 		"accepted, mixed": {map[string]tftypes.Value{"allowed_domains": sbSet("PyPI.org.", "*.githubusercontent.com"), "filesystem": sandboxFS(t, s, []string{"/opt/cache/"}, []string{"~/.ssh"})}, ""},
 		"accepted, nofs":  {nil, ""},
+		"web fetch without claude code": {map[string]tftypes.Value{"restrict_web_fetch": tftypes.NewValue(tftypes.Bool, true),
+			"tools": sbTools(t, s, map[string][2]bool{"codex": {true, false}}, false)}, "restrict_web_fetch needs claude-code"},
+		"web search, claude code off": {map[string]tftypes.Value{"restrict_web_search": tftypes.NewValue(tftypes.Bool, true),
+			"tools": sbTools(t, s, map[string][2]bool{"claude-code": {false, false}}, false)}, "restrict_web_search needs claude-code"},
+		"accepted, web tools": {map[string]tftypes.Value{"restrict_web_fetch": tftypes.NewValue(tftypes.Bool, true),
+			"tools": sbTools(t, s, map[string][2]bool{"claude-code": {true, false}}, false)}, ""},
+		"accepted, web tools with tools unknown": {map[string]tftypes.Value{"restrict_web_fetch": tftypes.NewValue(tftypes.Bool, true),
+			"tools": tftypes.NewValue(sandboxAttrType(t, s, "tools"), tftypes.UnknownValue)}, ""},
+		"accepted, web tools off": {map[string]tftypes.Value{"restrict_web_fetch": tftypes.NewValue(tftypes.Bool, false)}, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg := tfsdk.Config{Schema: s, Raw: endpointRuleValue(t, s, tc.set)}
@@ -373,5 +382,66 @@ func TestEndpointSandboxDelete_DisablesEveryTool(t *testing.T) {
 	}
 	if _, ok := body["filesystem"]; ok {
 		t.Error("destroy must not author a filesystem block")
+	}
+	for _, k := range []string{"restrictWebFetch", "restrictWebSearch"} {
+		if v, ok := body[k].(bool); !ok || v {
+			t.Errorf("%s = %v, want an explicit false: the platform keeps an absent one", k, body[k])
+		}
+	}
+}
+
+// An unset restriction is left out of the PUT, which keeps what the platform
+// has; a configured one is sent. The answer reaches state either way.
+func TestEndpointSandboxWebTools(t *testing.T) {
+	unknown := tftypes.NewValue(tftypes.Bool, tftypes.UnknownValue)
+	for name, tc := range map[string]struct {
+		plan     tftypes.Value
+		sent     any
+		response string
+		want     types.Bool
+	}{
+		"unset keeps":    {unknown, nil, `"restrictWebFetch":true,`, types.BoolValue(true)},
+		"set":            {tftypes.NewValue(tftypes.Bool, true), true, `"restrictWebFetch":true,`, types.BoolValue(true)},
+		"turned off":     {tftypes.NewValue(tftypes.Bool, false), false, `"restrictWebFetch":false,`, types.BoolValue(false)},
+		"older platform": {unknown, nil, ``, types.BoolNull()},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var body map[string]any
+			sdk := sandboxSDK(t, func(w http.ResponseWriter, r *http.Request) {
+				b, _ := io.ReadAll(r.Body)
+				_ = json.Unmarshal(b, &body)
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"configured":true,` + tc.response + `"version":5,
+					"tools":{"claude-code":{"enabled":true,"reach":"enforced"}}}`))
+			})
+			s := sandboxSchema(t)
+			vals := map[string]tftypes.Value{
+				"tenant_id":           tftypes.NewValue(tftypes.String, fixtureTenantID),
+				"tools":               sbTools(t, s, map[string][2]bool{"claude-code": {true, false}}, false),
+				"version":             tftypes.NewValue(tftypes.Number, 4),
+				"restrict_web_fetch":  tc.plan,
+				"restrict_web_search": unknown,
+			}
+			plan := tfsdk.Plan{Schema: s, Raw: endpointRuleValue(t, s, vals)}
+			resp := &resource.UpdateResponse{State: tfsdk.State{Schema: s, Raw: plan.Raw}}
+			(&EndpointSandboxResource{sdk: sdk, tenantID: fixtureTenantID}).Update(context.Background(),
+				resource.UpdateRequest{Plan: plan, State: tfsdk.State{Schema: s, Raw: plan.Raw}}, resp)
+			if resp.Diagnostics.HasError() {
+				t.Fatalf("update: %v", resp.Diagnostics)
+			}
+			if body["restrictWebFetch"] != tc.sent {
+				t.Errorf("sent %v, want %v", body["restrictWebFetch"], tc.sent)
+			}
+			if _, ok := body["restrictWebSearch"]; ok {
+				t.Error("an unset restriction must be left out")
+			}
+			var m EndpointSandboxResourceModel
+			if d := resp.State.Get(context.Background(), &m); d.HasError() {
+				t.Fatalf("state: %v", d)
+			}
+			if !m.RestrictWebFetch.Equal(tc.want) {
+				t.Errorf("state = %v, want %v", m.RestrictWebFetch, tc.want)
+			}
+		})
 	}
 }

@@ -26,5 +26,10 @@ resource "ferentin_endpoint_sandbox" "this" {
   # destination rules, approved MCP servers and the Ferentin gateway.
   include_derived_domains = true
 
+  # Claude Code's own web fetch and search run outside the sandbox. Hold them to
+  # the same domains. Needs every active device on an agent that supports it.
+  # restrict_web_fetch  = true
+  # restrict_web_search = true
+
   description = "Coding agents: package registries only"
 }

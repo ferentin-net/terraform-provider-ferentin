@@ -17,6 +17,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
@@ -70,6 +71,8 @@ type EndpointSandboxResourceModel struct {
 	Filesystem            *EndpointSandboxFSModel `tfsdk:"filesystem"`
 	AllowedDomains        types.Set               `tfsdk:"allowed_domains"`
 	IncludeDerivedDomains types.Bool              `tfsdk:"include_derived_domains"`
+	RestrictWebFetch      types.Bool              `tfsdk:"restrict_web_fetch"`
+	RestrictWebSearch     types.Bool              `tfsdk:"restrict_web_search"`
 	Description           types.String            `tfsdk:"description"`
 
 	StoredAllowedDomains types.Set    `tfsdk:"stored_allowed_domains"`
@@ -231,6 +234,24 @@ func (r *EndpointSandboxResource) Schema(_ context.Context, _ resource.SchemaReq
 				Optional: true, Computed: true,
 				Default: booldefault.StaticBool(true),
 			},
+			// No default: an unset attribute keeps what the platform has, so upgrading
+			// the provider never plans a restriction someone set in the console off.
+			"restrict_web_fetch": schema.BoolAttribute{
+				MarkdownDescription: "Hold Claude Code's own web fetch tool to the same domains as sandboxed commands: " +
+					"`allowed_domains`, plus the derived ones when they are included. The tool runs outside " +
+					"the sandbox, so the device's hook denies the call. With no domains, every fetch is " +
+					"denied. Unset leaves what the platform has (`false` on a new policy); set `false` to " +
+					"turn it off. `true` needs `claude-code` enabled, and the platform refuses it (409) until " +
+					"every active device runs an agent that reads it.",
+				Optional: true, Computed: true,
+				PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
+			},
+			"restrict_web_search": schema.BoolAttribute{
+				MarkdownDescription: "Deny Claude Code's own web search tool unless the call is limited to allowed domains. " +
+					"The search query itself still goes to Anthropic. Otherwise as `restrict_web_fetch`.",
+				Optional: true, Computed: true,
+				PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
+			},
 			"description": schema.StringAttribute{
 				MarkdownDescription: "Free-form admin note. Never reaches the device. At most 500 characters.",
 				Optional:            true,
@@ -278,8 +299,22 @@ func (r *EndpointSandboxResource) ValidateConfig(ctx context.Context, req resour
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("allowed_domains"), &domains)...)
 	var fs types.Object
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("filesystem"), &fs)...)
+	var tools types.Map
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("tools"), &tools)...)
 	if resp.Diagnostics.HasError() {
 		return
+	}
+
+	if sandboxClaudeCodeOff(tools) {
+		for _, name := range []string{"restrict_web_fetch", "restrict_web_search"} {
+			var on types.Bool
+			resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root(name), &on)...)
+			if on.ValueBool() {
+				resp.Diagnostics.AddAttributeError(path.Root(name), name+" needs claude-code enabled",
+					"Only Claude Code's web tools can be restricted, and only with its sandbox on. Add "+
+						"\"claude-code\" = { enabled = true } to tools.")
+			}
+		}
 	}
 
 	if vals, ok := knownStrings(domains); ok {
@@ -447,6 +482,24 @@ func (r *EndpointSandboxResource) Update(ctx context.Context, req resource.Updat
 	resp.Diagnostics.Append(resp.State.Set(ctx, &refreshed)...)
 }
 
+// sandboxClaudeCodeOff reports whether the tools map certainly leaves Claude
+// Code's sandbox off. An unknown value is not certain.
+func sandboxClaudeCodeOff(tools types.Map) bool {
+	if tools.IsUnknown() {
+		return false
+	}
+	v, ok := tools.Elements()["claude-code"]
+	if !ok {
+		return true
+	}
+	obj, ok := v.(types.Object)
+	if !ok || obj.IsUnknown() {
+		return false
+	}
+	enabled, ok := obj.Attributes()["enabled"].(types.Bool)
+	return ok && !enabled.IsUnknown() && !enabled.ValueBool()
+}
+
 // sandboxIsInert reports whether a saved policy is the shape Delete writes: no
 // tool enabled, no domains, no folders, no description. Create adopts it rather
 // than refusing, or a destroy (and every replacement, including a tenant_id
@@ -469,6 +522,9 @@ func sandboxIsInert(p *adminapi.EndpointSandboxPolicy) bool {
 	if p.IncludeDerivedDomains != nil && !*p.IncludeDerivedDomains {
 		return false
 	}
+	if (p.RestrictWebFetch != nil && *p.RestrictWebFetch) || (p.RestrictWebSearch != nil && *p.RestrictWebSearch) {
+		return false
+	}
 	if f := p.Filesystem; f != nil {
 		if (f.Writable != nil && len(*f.Writable) > 0) || (f.Denied != nil && len(*f.Denied) > 0) {
 			return false
@@ -489,7 +545,12 @@ func (r *EndpointSandboxResource) Delete(ctx context.Context, req resource.Delet
 	tenantID := r.resolveTenant(state.TenantID)
 	tools := map[string]gen.EndpointSandboxToolRequest{}
 	derived := true
-	body := adminapi.EndpointSandboxPolicyWrite{Tools: &tools, IncludeDerivedDomains: &derived}
+	// Sent, not left out: the platform keeps these two when they are absent, and
+	// a restriction left behind would come back with the next policy that turns
+	// Claude Code on.
+	restrict := false
+	body := adminapi.EndpointSandboxPolicyWrite{Tools: &tools, IncludeDerivedDomains: &derived,
+		RestrictWebFetch: &restrict, RestrictWebSearch: &restrict}
 	version := strconv.FormatInt(state.Version.ValueInt64(), 10)
 	if _, err := r.sdk.EndpointSandbox().Put(ctx, tenantID, version, body); err != nil {
 		addSDKError(&resp.Diagnostics, "Failed to clear the endpoint sandbox policy", err)
@@ -518,7 +579,8 @@ func (r *EndpointSandboxResource) resolveTenant(perResource types.String) string
 }
 
 // toWrite builds the PUT body, which replaces the whole policy: an unset
-// attribute is sent as absent and clears what it held.
+// attribute is sent as absent and clears what it held. The two web tool
+// restrictions are the exception: absent, the platform keeps them.
 func (m *EndpointSandboxResourceModel) toWrite(ctx context.Context) (adminapi.EndpointSandboxPolicyWrite, diag.Diagnostics) {
 	var diags diag.Diagnostics
 	body := adminapi.EndpointSandboxPolicyWrite{}
@@ -559,6 +621,8 @@ func (m *EndpointSandboxResourceModel) toWrite(ctx context.Context) (adminapi.En
 		body.AllowedDomains = &d
 	}
 	setBoolPtr(m.IncludeDerivedDomains, &body.IncludeDerivedDomains)
+	setBoolPtr(m.RestrictWebFetch, &body.RestrictWebFetch)
+	setBoolPtr(m.RestrictWebSearch, &body.RestrictWebSearch)
 	setStringPtr(m.Description, &body.Description)
 	return body, diags
 }
@@ -641,6 +705,9 @@ func sandboxToModel(tenantID string, p *adminapi.EndpointSandboxPolicy, prior En
 	}
 
 	m.IncludeDerivedDomains = types.BoolValue(p.IncludeDerivedDomains == nil || *p.IncludeDerivedDomains)
+	// Null from a platform that does not have them yet.
+	m.RestrictWebFetch = types.BoolPointerValue(p.RestrictWebFetch)
+	m.RestrictWebSearch = types.BoolPointerValue(p.RestrictWebSearch)
 	m.Description = emptyStringAsNull(p.Description)
 	m.DefaultDeniedPaths = stringSliceToList(p.DefaultDeniedPaths)
 	if p.Id != nil {
