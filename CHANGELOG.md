@@ -16,6 +16,15 @@ the provider adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   console, and an update keeps them. A plan warns when alerts are on for a
   policy that raises none: one with no daily model budget, or for edge sites
   only.
+- **`ferentin_alert_settings`** (ferentin-net/ferentin-platform#3959): which
+  alerts administrators get, how soon and in which Slack channels and email
+  addresses. Only what the configuration sets is managed, down to a single
+  alert. `channels` and `tell_administrators` need a tenant administrator, so a
+  service account can manage `deliveries` and `source_channels` alone. Needs the
+  Business plan or above. Destroy leaves the settings in force, with a warning.
+- **`ferentin_slack_workspace` and `ferentin_slack_workspaces`**: look up the
+  connected Slack workspaces, whose `id` the alert channels take. Need
+  `clients:r`.
 
 ## [0.2.0] - 2026-12-27
 

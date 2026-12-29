@@ -353,8 +353,8 @@ func (r *UsagePolicyResource) Schema(_ context.Context, _ resource.SchemaRequest
 					"`cost_limits.cost_per_day`; minute, month and unit limits raise none.\n\n" +
 					"Leave it out to keep the alerts the policy already has. Removing it from the " +
 					"configuration does not turn alerts off: set `enabled = false` for that.\n\n" +
-					"Slack channels and email addresses are not managed here. An update keeps the ones set " +
-					"on the policy in the console.",
+					"Where the alerts go is set for the whole tenant with `ferentin_alert_settings`. Channels " +
+					"set on this policy in the console are not managed here, and an update keeps them.",
 				Optional: true,
 				Computed: true,
 				// A null in state is not "no alerts": state written before this attribute

@@ -27,6 +27,7 @@ func TestSchemaMatchesModel(t *testing.T) {
 		"endpoint_sandbox":          {NewEndpointSandboxResource(), &EndpointSandboxResourceModel{}},
 		"device_group":              {NewDeviceGroupResource(), &DeviceGroupResourceModel{}},
 		"usage_policy":              {NewUsagePolicyResource(), &UsagePolicyResourceModel{}},
+		"alert_settings":            {NewAlertSettingsResource(), &AlertSettingsResourceModel{}},
 		"mcp_route":                 {NewMCPRouteResource(), &MCPRouteResourceModel{}},
 		"llm_provider":              {NewLLMProviderResource(), &LLMProviderResourceModel{}},
 		"gcp_workload_identity":     {NewGCPWorkloadIdentityResource(), &GCPWorkloadIdentityResourceModel{}},

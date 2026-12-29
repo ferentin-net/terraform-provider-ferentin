@@ -36,10 +36,11 @@ Start here for managed endpoints. Each guide walks through a working configurati
 | [`ferentin_mcp_policy`](resources/mcp_policy.md) | Allow and deny for remote MCP servers through the gateway and local ones on managed devices: tools, toolsets, device targets, rate limits |
 | [`ferentin_mcp_governance_settings`](resources/mcp_governance_settings.md) | What MCP tool-call checks do when they cannot decide (fail open or closed), and whether local MCP approvals must pin a package version |
 | [`ferentin_usage_policy`](resources/usage_policy.md) | Limits on tokens, dollars and MCP server units per minute, day or month |
+| [`ferentin_alert_settings`](resources/alert_settings.md) | Which alerts administrators get, how soon and in which Slack channels and email addresses |
 | [`ferentin_data_protection_policy`](resources/data_protection_policy.md) | Data protection (DLP) on LLM, MCP, A2A and endpoint traffic |
 | [`ferentin_edge_site`](resources/edge_site.md) | A site where private service-edge instances enroll and serve traffic |
 
-Lookups: [`ferentin_llm_provider`](data-sources/llm_provider.md), [`ferentin_mcp_provider`](data-sources/mcp_provider.md), [`ferentin_mcp_providers`](data-sources/mcp_providers.md) and [`ferentin_mcp_server_card`](data-sources/mcp_server_card.md) read the global catalogs; [`ferentin_data_protection_profile`](data-sources/data_protection_profile.md), [`ferentin_data_protection_profiles`](data-sources/data_protection_profiles.md), [`ferentin_data_protection_detector`](data-sources/data_protection_detector.md) and [`ferentin_data_protection_detectors`](data-sources/data_protection_detectors.md) read the built-in DLP profiles and detectors.
+Lookups: [`ferentin_llm_provider`](data-sources/llm_provider.md), [`ferentin_mcp_provider`](data-sources/mcp_provider.md), [`ferentin_mcp_providers`](data-sources/mcp_providers.md) and [`ferentin_mcp_server_card`](data-sources/mcp_server_card.md) read the global catalogs; [`ferentin_data_protection_profile`](data-sources/data_protection_profile.md), [`ferentin_data_protection_profiles`](data-sources/data_protection_profiles.md), [`ferentin_data_protection_detector`](data-sources/data_protection_detector.md) and [`ferentin_data_protection_detectors`](data-sources/data_protection_detectors.md) read the built-in DLP profiles and detectors. [`ferentin_slack_workspace`](data-sources/slack_workspace.md) and [`ferentin_slack_workspaces`](data-sources/slack_workspaces.md) find the connected Slack workspaces alerts can go to.
 
 ### Managed endpoints
 

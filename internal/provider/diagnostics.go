@@ -61,7 +61,9 @@ func addSDKError(diags *diag.Diagnostics, op string, err error) {
 				"* AI agents — `clients:agent:rw`\n"+
 				"* workload OAuth clients and identity providers — `idps:rw`\n"+
 				"* device groups — `devices:groups:rw` or `devices:rw`\n"+
-				"* managed skills — `skills:rw` to upload, `skills:distribute` to assign\n\n"+
+				"* managed skills — `skills:rw` to upload, `skills:distribute` to assign\n"+
+				"* alert settings — `policy:rw` or `spend:rw`, by alert\n"+
+				"* Slack workspaces — `clients:r`\n\n"+
 				"Read operations take the matching `:r`. Check the role bound to this service "+
 				"account, not the token's audience.\n\nDetails: "+err.Error(),
 		)

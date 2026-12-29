@@ -112,7 +112,7 @@ resource "ferentin_usage_policy" "lusha_credits" {
 
 Leave it out to keep the alerts the policy already has. Removing it from the configuration does not turn alerts off: set `enabled = false` for that.
 
-Slack channels and email addresses are not managed here. An update keeps the ones set on the policy in the console. (see [below for nested schema](#nestedatt--alert_config))
+Where the alerts go is set for the whole tenant with `ferentin_alert_settings`. Channels set on this policy in the console are not managed here, and an update keeps them. (see [below for nested schema](#nestedatt--alert_config))
 - `cost_limits` (Attributes) Limits on spend in US dollars, counting the traffic `cost_traffic` names. Set at least one. (see [below for nested schema](#nestedatt--cost_limits))
 - `cost_traffic` (String) Which spend `cost_limits` counts: `llm` (model calls, the default), `mcp` (metered MCP tool calls) or `both`.
 - `criteria` (Attributes List) Which calls the policy applies to. Each entry joins its `conditions` with `operator`; entries are ANDed. With no criteria the policy applies to all traffic in the tenant. (see [below for nested schema](#nestedatt--criteria))
