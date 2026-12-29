@@ -621,8 +621,17 @@ func (m *EndpointSandboxResourceModel) toWrite(ctx context.Context) (adminapi.En
 		body.AllowedDomains = &d
 	}
 	setBoolPtr(m.IncludeDerivedDomains, &body.IncludeDerivedDomains)
-	setBoolPtr(m.RestrictWebFetch, &body.RestrictWebFetch)
-	setBoolPtr(m.RestrictWebSearch, &body.RestrictWebSearch)
+	// UseStateForUnknown plans an unset restriction as the one the platform holds,
+	// and the platform refuses true while Claude Code is off. Left out, it keeps
+	// that value, which is what the plan says. A true written in the configuration
+	// is refused by ValidateConfig.
+	claudeCodeOn := tools["claude-code"].Enabled
+	if claudeCodeOn || !m.RestrictWebFetch.ValueBool() {
+		setBoolPtr(m.RestrictWebFetch, &body.RestrictWebFetch)
+	}
+	if claudeCodeOn || !m.RestrictWebSearch.ValueBool() {
+		setBoolPtr(m.RestrictWebSearch, &body.RestrictWebSearch)
+	}
 	setStringPtr(m.Description, &body.Description)
 	return body, diags
 }

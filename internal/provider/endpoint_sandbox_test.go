@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -395,15 +396,20 @@ func TestEndpointSandboxDelete_DisablesEveryTool(t *testing.T) {
 func TestEndpointSandboxWebTools(t *testing.T) {
 	unknown := tftypes.NewValue(tftypes.Bool, tftypes.UnknownValue)
 	for name, tc := range map[string]struct {
-		plan     tftypes.Value
-		sent     any
-		response string
-		want     types.Bool
+		claudeCode bool
+		plan       tftypes.Value
+		sent       any
+		response   string
+		want       types.Bool
 	}{
-		"unset keeps":    {unknown, nil, `"restrictWebFetch":true,`, types.BoolValue(true)},
-		"set":            {tftypes.NewValue(tftypes.Bool, true), true, `"restrictWebFetch":true,`, types.BoolValue(true)},
-		"turned off":     {tftypes.NewValue(tftypes.Bool, false), false, `"restrictWebFetch":false,`, types.BoolValue(false)},
-		"older platform": {unknown, nil, ``, types.BoolNull()},
+		"unset keeps":    {true, unknown, nil, `"restrictWebFetch":true,`, types.BoolValue(true)},
+		"set":            {true, tftypes.NewValue(tftypes.Bool, true), true, `"restrictWebFetch":true,`, types.BoolValue(true)},
+		"turned off":     {true, tftypes.NewValue(tftypes.Bool, false), false, `"restrictWebFetch":false,`, types.BoolValue(false)},
+		"older platform": {true, unknown, nil, ``, types.BoolNull()},
+		// Set in the console, unset here, and Claude Code turned off: the plan
+		// carries the saved true, which the platform would refuse with a 400.
+		"kept with claude-code off": {false, tftypes.NewValue(tftypes.Bool, true), nil, `"restrictWebFetch":true,`, types.BoolValue(true)},
+		"off with claude-code off":  {false, tftypes.NewValue(tftypes.Bool, false), false, `"restrictWebFetch":false,`, types.BoolValue(false)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var body map[string]any
@@ -412,12 +418,12 @@ func TestEndpointSandboxWebTools(t *testing.T) {
 				_ = json.Unmarshal(b, &body)
 				w.Header().Set("Content-Type", "application/json")
 				_, _ = w.Write([]byte(`{"configured":true,` + tc.response + `"version":5,
-					"tools":{"claude-code":{"enabled":true,"reach":"enforced"}}}`))
+					"tools":{"claude-code":{"enabled":` + strconv.FormatBool(tc.claudeCode) + `,"reach":"enforced"}}}`))
 			})
 			s := sandboxSchema(t)
 			vals := map[string]tftypes.Value{
 				"tenant_id":           tftypes.NewValue(tftypes.String, fixtureTenantID),
-				"tools":               sbTools(t, s, map[string][2]bool{"claude-code": {true, false}}, false),
+				"tools":               sbTools(t, s, map[string][2]bool{"claude-code": {tc.claudeCode, false}}, false),
 				"version":             tftypes.NewValue(tftypes.Number, 4),
 				"restrict_web_fetch":  tc.plan,
 				"restrict_web_search": unknown,
