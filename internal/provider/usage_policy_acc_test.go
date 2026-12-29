@@ -33,6 +33,10 @@ func TestAccUsagePolicy_basic(t *testing.T) {
     cost_per_day = 25.5
   }
   cost_traffic = "both"
+  alert_config = {
+    enabled    = true
+    thresholds = [100, 75]
+  }
 
   criteria = [{
     operator = "AND"
@@ -71,6 +75,8 @@ func TestAccUsagePolicy_basic(t *testing.T) {
 					resource.TestCheckResourceAttr("ferentin_usage_policy.test", "criteria.#", "1"),
 					resource.TestCheckResourceAttr("ferentin_usage_policy.test", "criteria.0.conditions.0.value_type", "string"),
 					resource.TestCheckResourceAttr("ferentin_usage_policy.test", "action", "ENFORCE"),
+					resource.TestCheckResourceAttr("ferentin_usage_policy.test", "alert_config.enabled", "true"),
+					resource.TestCheckResourceAttr("ferentin_usage_policy.test", "alert_config.thresholds.#", "2"),
 					resource.TestCheckResourceAttr("ferentin_usage_policy.test", "managed_by", "iac"),
 				),
 			},
@@ -83,6 +89,8 @@ func TestAccUsagePolicy_basic(t *testing.T) {
 					resource.TestCheckResourceAttr("ferentin_usage_policy.test", "criteria.#", "0"),
 					resource.TestCheckResourceAttr("ferentin_usage_policy.test", "cost_traffic", "llm"),
 					resource.TestCheckResourceAttr("ferentin_usage_policy.test", "period_anchor_day", "15"),
+					// Dropped from the config, so kept as it was.
+					resource.TestCheckResourceAttr("ferentin_usage_policy.test", "alert_config.thresholds.#", "2"),
 					resource.TestCheckResourceAttr("ferentin_usage_policy.test", "cost_limits.cost_per_month", "12345678.91"),
 				),
 			},

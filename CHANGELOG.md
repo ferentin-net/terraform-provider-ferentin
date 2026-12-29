@@ -7,6 +7,16 @@ the provider adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Added
+- **`alert_config` on `ferentin_usage_policy`**
+  (ferentin-net/ferentin-platform#3959): `enabled` and `thresholds` set when
+  administrators hear that a daily token or dollar budget for model calls is
+  filling up. Anything left out keeps what the policy has, so existing
+  configurations plan no change. Slack channels and email addresses stay in the
+  console, and an update keeps them. A plan warns when alerts are on for a
+  policy that raises none: one with no daily model budget, or for edge sites
+  only.
+
 ## [0.2.0] - 2026-12-27
 
 ### Added

@@ -2,10 +2,13 @@ package provider
 
 import (
 	"context"
+	"slices"
 
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/types"
+	"github.com/hashicorp/terraform-plugin-framework/types/basetypes"
 
 	"github.com/ferentin-net/ferentin-cli-app/pkg/adminapi"
 	"github.com/ferentin-net/ferentin-cli-app/pkg/adminapi/gen"
@@ -67,6 +70,11 @@ func (m *UsagePolicyResourceModel) toCreate(ctx context.Context) (adminapi.Usage
 			SiteIds:    stringListPtrFromTF(ctx, e.SiteIDs),
 		}
 	}
+	if !m.AlertConfig.IsNull() && !m.AlertConfig.IsUnknown() {
+		alerts, d := usageAlertConfigToSDK(ctx, m.AlertConfig)
+		diags.Append(d...)
+		out.AlertConfig = alerts
+	}
 	return out, diags
 }
 
@@ -77,7 +85,8 @@ func (m *UsagePolicyResourceModel) toCreate(ctx context.Context) (adminapi.Usage
 // criteria this way needs ferentin-platform 7e0d4a1aa and 6aa4eb85a; an older
 // platform keeps them, and the apply then reports an inconsistent result.
 //
-// alert_config is never sent, so alerts set in the console are kept.
+// alert_config is not set here: sending it replaces the channels too, so Update
+// adds it only when it changes, with the channels the policy has.
 func (m *UsagePolicyResourceModel) toUpdate(ctx context.Context, prior *UsagePolicyResourceModel) (adminapi.UsagePolicyUpdate, diag.Diagnostics) {
 	var diags diag.Diagnostics
 	name := m.Name.ValueString()
@@ -149,6 +158,55 @@ func (m *UsagePolicyResourceModel) toUpdate(ctx context.Context, prior *UsagePol
 	return out, diags
 }
 
+// usageAlertConfigToSDK maps a known alert_config. Channels are left out: this
+// resource does not manage them.
+func usageAlertConfigToSDK(ctx context.Context, obj types.Object) (*gen.TokenQuotaAlertConfigDto, diag.Diagnostics) {
+	var m UsagePolicyAlertConfigModel
+	diags := obj.As(ctx, &m, basetypes.ObjectAsOptions{})
+	out := &gen.TokenQuotaAlertConfigDto{Enabled: boolPtrFromTF(m.Enabled)}
+	if !m.Thresholds.IsNull() && !m.Thresholds.IsUnknown() {
+		var pcts []int32
+		diags.Append(m.Thresholds.ElementsAs(ctx, &pcts, false)...)
+		slices.Sort(pcts)
+		out.Thresholds = &pcts
+	}
+	return out, diags
+}
+
+// keepUnsetAlerts copies what the config does not set from the stored alerts:
+// the channels, which this resource never manages, and thresholds left out.
+func keepUnsetAlerts(cfg, stored *gen.TokenQuotaAlertConfigDto) {
+	if stored == nil {
+		return
+	}
+	cfg.Channels = stored.Channels
+	if cfg.Thresholds == nil {
+		cfg.Thresholds = stored.Thresholds
+	}
+}
+
+// usageAlertConfigFromSDK reads no thresholds, or an empty list, as null: both
+// mean the platform's defaults. A missing `enabled` means off.
+func usageAlertConfigFromSDK(a *gen.TokenQuotaAlertConfigDto) types.Object {
+	if a == nil {
+		return types.ObjectNull(usageAlertConfigAttrTypes)
+	}
+	thresholds := types.SetNull(types.Int64Type)
+	if a.Thresholds != nil && len(*a.Thresholds) > 0 {
+		pcts := slices.Clone(*a.Thresholds)
+		slices.Sort(pcts)
+		vals := make([]attr.Value, 0, len(pcts))
+		for _, p := range slices.Compact(pcts) { // a set refuses duplicates, the platform does not
+			vals = append(vals, types.Int64Value(int64(p)))
+		}
+		thresholds = types.SetValueMust(types.Int64Type, vals)
+	}
+	return types.ObjectValueMust(usageAlertConfigAttrTypes, map[string]attr.Value{
+		"enabled":    types.BoolValue(a.Enabled != nil && *a.Enabled),
+		"thresholds": thresholds,
+	})
+}
+
 func (u *UsagePolicyUnitLimitsModel) toSDK() (*gen.UsageUnitLimitsRequest, diag.Diagnostics) {
 	var diags diag.Diagnostics
 	id, err := parseUUID(u.MCPInstanceID.ValueString())
@@ -186,6 +244,7 @@ func usagePolicyToModel(tenantID string, p *adminapi.UsagePolicy) UsagePolicyRes
 		CostTraffic:     strPtrToTF(p.CostTraffic),
 		PeriodAnchorDay: int32PtrToTF(p.PeriodAnchorDay),
 		Criteria:        criteriaListFromSDK(p.Criteria),
+		AlertConfig:     usageAlertConfigFromSDK(p.AlertConfig),
 
 		Version:           int64PtrToTF(p.Version),
 		CreatedAt:         timePtrToTF(p.CreatedAt),

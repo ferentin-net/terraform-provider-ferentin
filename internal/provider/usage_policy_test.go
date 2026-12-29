@@ -63,11 +63,68 @@ func TestUsagePolicyValidateConfig(t *testing.T) {
 		return tftypes.NewValue(tftypes.List{ElementType: tftypes.String}, vals)
 	}
 
+	alerts := func(enabled any) tftypes.Value {
+		return usageNested(t, s, "alert_config", map[string]tftypes.Value{"enabled": tftypes.NewValue(tftypes.Bool, enabled)})
+	}
+	perMonth := usageNested(t, s, "token_limits", map[string]tftypes.Value{"tokens_per_month": num(1000)})
+	const neverRaised = "These alerts can never be raised"
+
 	cases := []struct {
-		name    string
-		attrs   map[string]tftypes.Value
-		wantErr string
+		name     string
+		attrs    map[string]tftypes.Value
+		wantErr  string
+		wantWarn string
 	}{
+		{
+			name:     "alerts on a monthly limit",
+			attrs:    map[string]tftypes.Value{"token_limits": perMonth, "alert_config": alerts(true)},
+			wantWarn: neverRaised,
+		},
+		{
+			name: "alerts on a policy for edge sites only",
+			attrs: map[string]tftypes.Value{
+				"token_limits": usageNested(t, s, "token_limits", map[string]tftypes.Value{"tokens_per_day": num(1000)}),
+				"edge_targets": usageNested(t, s, "edge_targets", map[string]tftypes.Value{"site_ids": siteList("nyc-1")}),
+				"alert_config": alerts(true),
+			},
+			wantWarn: neverRaised,
+		},
+		{
+			name:    "alert_config without enabled",
+			attrs:   map[string]tftypes.Value{"token_limits": perMonth, "alert_config": usageNested(t, s, "alert_config", nil)},
+			wantErr: "enabled is required",
+		},
+		{
+			name:  "alerts turned off on a monthly limit",
+			attrs: map[string]tftypes.Value{"token_limits": perMonth, "alert_config": alerts(false)},
+		},
+		{
+			name:  "alerts not known yet on a monthly limit",
+			attrs: map[string]tftypes.Value{"token_limits": perMonth, "alert_config": alerts(tftypes.UnknownValue)},
+		},
+		{
+			name: "alerts on a daily token limit",
+			attrs: map[string]tftypes.Value{
+				"token_limits": usageNested(t, s, "token_limits", map[string]tftypes.Value{"tokens_per_day": num(1000)}),
+				"alert_config": alerts(true),
+			},
+		},
+		{
+			name: "alerts on daily model spend, with the default cost_traffic",
+			attrs: map[string]tftypes.Value{
+				"cost_limits":  usageNested(t, s, "cost_limits", map[string]tftypes.Value{"cost_per_day": num(5)}),
+				"alert_config": alerts(true),
+			},
+		},
+		{
+			name: "alerts on daily MCP spend",
+			attrs: map[string]tftypes.Value{
+				"cost_traffic": tftypes.NewValue(tftypes.String, "mcp"),
+				"cost_limits":  usageNested(t, s, "cost_limits", map[string]tftypes.Value{"cost_per_day": num(5)}),
+				"alert_config": alerts(true),
+			},
+			wantWarn: neverRaised,
+		},
 		{name: "no limit block at all", wantErr: "No limit set"},
 		{
 			name:  "a token limit",
@@ -144,6 +201,13 @@ func TestUsagePolicyValidateConfig(t *testing.T) {
 			(&UsagePolicyResource{}).ValidateConfig(context.Background(), resource.ValidateConfigRequest{
 				Config: tfsdk.Config{Schema: s, Raw: endpointRuleValue(t, s, attrs)},
 			}, resp)
+			warned := ""
+			for _, w := range resp.Diagnostics.Warnings() {
+				warned += w.Summary()
+			}
+			if warned != tc.wantWarn {
+				t.Errorf("warnings = %q, want %q", warned, tc.wantWarn)
+			}
 			errs := resp.Diagnostics.Errors()
 			if tc.wantErr == "" {
 				if len(errs) != 0 {
@@ -182,6 +246,7 @@ func TestUsagePolicyToModel_RoundTrip(t *testing.T) {
 		UnitLimits: &gen.UnitLimits{McpInstanceId: &server, Pool: strPtr("credits"),
 			UnitsPerMonth: float64Ptr(123456789)},
 		EdgeTargets: &gen.EdgeTargetsResponse{PublicEdge: boolPtr(true)},
+		AlertConfig: &gen.TokenQuotaAlertConfigDto{Enabled: boolPtr(true), Thresholds: &[]int32{100, 80, 80}},
 		Version:     int64Ptr(3),
 		CreatedAt:   &now,
 		ManagedBy:   &managed,
@@ -207,12 +272,35 @@ func TestUsagePolicyToModel_RoundTrip(t *testing.T) {
 	if m.EdgeTargets == nil || !m.EdgeTargets.PublicEdge.ValueBool() || !m.EdgeTargets.SiteIDs.IsNull() {
 		t.Errorf("edge_targets = %+v", m.EdgeTargets)
 	}
+	if want := usageAlertConfigFromSDK(&gen.TokenQuotaAlertConfigDto{Enabled: boolPtr(true), Thresholds: &[]int32{80, 100}}); !m.AlertConfig.Equal(want) {
+		t.Errorf("alert_config = %s, want %s (duplicates dropped, order ignored)", m.AlertConfig, want)
+	}
 	if m.CostTraffic.ValueString() != "both" || m.PeriodAnchorDay.ValueInt64() != 15 || m.Version.ValueInt64() != 3 {
 		t.Errorf("cost_traffic %q anchor %d version %d", m.CostTraffic.ValueString(), m.PeriodAnchorDay.ValueInt64(), m.Version.ValueInt64())
 	}
 	if m.ManagedBy.ValueString() != "iac" || m.CreatedAt.ValueString() != now.Format(time.RFC3339Nano) {
 		t.Errorf("managed_by %q created_at %q", m.ManagedBy.ValueString(), m.CreatedAt.ValueString())
 	}
+}
+
+// A write replaces the stored alerts whole, so what the config leaves out has
+// to go back with it, every channel field included.
+func TestKeepUnsetAlerts(t *testing.T) {
+	stored := &gen.TokenQuotaAlertConfigDto{Enabled: boolPtr(true), Thresholds: &[]int32{70},
+		Channels: &[]gen.ChannelConfigDto{{Type: "webhook", Url: strPtr("https://hooks.example.com/a"), SecretRef: strPtr("vault:1")}}}
+
+	cfg := &gen.TokenQuotaAlertConfigDto{Enabled: boolPtr(false)}
+	keepUnsetAlerts(cfg, stored)
+	if *cfg.Enabled || cfg.Thresholds != stored.Thresholds || cfg.Channels != stored.Channels {
+		t.Errorf("got %+v, want enabled=false with the stored thresholds and channels", cfg)
+	}
+
+	cfg = &gen.TokenQuotaAlertConfigDto{Enabled: boolPtr(true), Thresholds: &[]int32{50}}
+	keepUnsetAlerts(cfg, stored)
+	if (*cfg.Thresholds)[0] != 50 {
+		t.Errorf("thresholds = %v, want the configured 50", *cfg.Thresholds)
+	}
+	keepUnsetAlerts(cfg, nil) // no alerts stored yet
 }
 
 // A policy written before cost_traffic and period_anchor_day existed reads as
@@ -222,6 +310,9 @@ func TestUsagePolicyToModel_OldRowReadsAsDefaults(t *testing.T) {
 	m := usagePolicyToModel(fixtureTenantID, &adminapi.UsagePolicy{Id: &id, Name: strPtr("old")})
 	if m.CostTraffic.ValueString() != "llm" || m.PeriodAnchorDay.ValueInt64() != 1 {
 		t.Errorf("cost_traffic %q anchor %d", m.CostTraffic.ValueString(), m.PeriodAnchorDay.ValueInt64())
+	}
+	if !m.AlertConfig.IsNull() {
+		t.Errorf("alert_config = %s, want null", m.AlertConfig)
 	}
 }
 
@@ -277,7 +368,7 @@ func TestUsagePolicyToUpdate_ClearsWhatTheConfigDropped(t *testing.T) {
 		}
 	}
 	if _, ok := got["alert_config"]; ok {
-		t.Error("alert_config must never be sent: alerts set in the console are kept")
+		t.Error("toUpdate must leave alert_config out: sent without the policy's channels, it clears them")
 	}
 }
 
@@ -329,7 +420,7 @@ func TestUsagePolicyToCreate(t *testing.T) {
 			t.Errorf("body %s lacks %s", s, want)
 		}
 	}
-	for _, absent := range []string{`"token_limits"`, `"unit_limits"`, `"criteria"`, `"edge_targets"`, `"description"`} {
+	for _, absent := range []string{`"token_limits"`, `"unit_limits"`, `"criteria"`, `"edge_targets"`, `"description"`, `"alert_config"`} {
 		if strings.Contains(s, absent) {
 			t.Errorf("body %s carries %s, which the config did not set", s, absent)
 		}

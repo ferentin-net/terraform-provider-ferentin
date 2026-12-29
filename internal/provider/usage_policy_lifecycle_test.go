@@ -3,6 +3,7 @@ package provider
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -17,11 +18,15 @@ import (
 // the platform's write rules (TokenQuotaPolicyService): on update a present
 // field replaces and an absent one is kept; an empty token_limits, cost_limits,
 // criteria or edge_targets clears them; a unit_limits with no limit clears it;
-// description "" is stored and echoed. alert_config set outside Terraform must
-// survive every apply.
+// description "" is stored and echoed. A present alert_config replaces the
+// stored one whole, so one sent without its channels loses them.
 type fakeUsagePolicies struct {
-	mu     sync.Mutex
-	policy map[string]any
+	mu           sync.Mutex
+	policy       map[string]any
+	alertUpdates int // updates that carried an alert_config
+	// Reads leave alert_config out and writes return it: the state a provider
+	// from before the attribute left behind, applied with -refresh=false.
+	hideAlertsOnRead bool
 }
 
 const fakeUsagePolicyID = "5f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"
@@ -41,8 +46,6 @@ func (f *fakeUsagePolicies) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			"id": fakeUsagePolicyID, "tenant_id": fixtureTenantID, "version": 0,
 			"enabled": true, "action": "ENFORCE", "cost_traffic": "llm", "period_anchor_day": 1,
 			"token_limits": map[string]any{}, "criteria": []any{},
-			// Set in the console; Terraform does not manage it.
-			"alert_config": map[string]any{"enabled": true, "thresholds": []any{80.0}},
 		}
 		for k, v := range body {
 			f.apply(k, v)
@@ -52,7 +55,11 @@ func (f *fakeUsagePolicies) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case f.policy == nil && strings.HasPrefix(r.URL.Path, item):
 		w.WriteHeader(http.StatusNotFound)
 	case r.Method == http.MethodGet && r.URL.Path == item:
-		_ = json.NewEncoder(w).Encode(f.policy)
+		out := maps.Clone(f.policy)
+		if f.hideAlertsOnRead {
+			delete(out, "alert_config")
+		}
+		_ = json.NewEncoder(w).Encode(out)
 	case r.Method == http.MethodPut && r.URL.Path == item:
 		if want := fmt.Sprintf(`W/"%v"`, f.policy["version"]); r.Header.Get("If-Match") != want {
 			w.WriteHeader(http.StatusPreconditionFailed)
@@ -61,8 +68,7 @@ func (f *fakeUsagePolicies) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&body)
 		if _, ok := body["alert_config"]; ok {
-			w.WriteHeader(http.StatusTeapot) // the provider must never send it
-			return
+			f.alertUpdates++
 		}
 		for k, v := range body {
 			f.apply(k, v)
@@ -180,7 +186,8 @@ func TestUsagePolicy_Lifecycle(t *testing.T) {
 				),
 			},
 			{
-				Config: usagePolicyLifecycleConfig(srv.URL, trimmed),
+				PreConfig: func() { fake.consoleSets("alert_config", consoleAlerts(80)) },
+				Config:    usagePolicyLifecycleConfig(srv.URL, trimmed),
 				Check: resource.ComposeAggregateTestCheckFunc(
 					resource.TestCheckNoResourceAttr("ferentin_usage_policy.cap", "token_limits"),
 					resource.TestCheckNoResourceAttr("ferentin_usage_policy.cap", "unit_limits"),
@@ -188,7 +195,7 @@ func TestUsagePolicy_Lifecycle(t *testing.T) {
 					resource.TestCheckNoResourceAttr("ferentin_usage_policy.cap", "description"),
 					resource.TestCheckResourceAttr("ferentin_usage_policy.cap", "criteria.#", "0"),
 					resource.TestCheckResourceAttr("ferentin_usage_policy.cap", "cost_limits.cost_per_month", "12345678.91"),
-					func(_ *terraform.State) error { return fake.alertKept() },
+					func(_ *terraform.State) error { return fake.checkAlerts(0, true, consoleChannels(), 80) },
 				),
 			},
 			{
@@ -201,11 +208,169 @@ func TestUsagePolicy_Lifecycle(t *testing.T) {
 	})
 }
 
-func (f *fakeUsagePolicies) alertKept() error {
+// The config owns enabled and thresholds once it sets them, the console owns the
+// channels, and dropping the block hands everything back to the console.
+func TestUsagePolicy_AlertConfigLifecycle(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	for _, k := range []string{"FERENTIN_ENDPOINT", "FERENTIN_TOKEN", "FERENTIN_PROFILE", "FERENTIN_TENANT_ID",
+		"FERENTIN_CLIENT_ID", "FERENTIN_CLIENT_SECRET", "FERENTIN_INSECURE_SKIP_VERIFY"} {
+		t.Setenv(k, "")
+	}
+	fake := &fakeUsagePolicies{}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+
+	const addr = "ferentin_usage_policy.cap"
+	config := func(priority int, alerts string) string {
+		return usagePolicyLifecycleConfig(srv.URL, fmt.Sprintf(`
+  name         = "cap"
+  priority     = %d
+  scope        = "USER"
+  token_limits = { tokens_per_day = 1000000 }
+  %s
+`, priority, alerts))
+	}
+	check := func(updates int, enabled bool, channels any, thresholds ...float64) resource.TestCheckFunc {
+		return func(_ *terraform.State) error { return fake.checkAlerts(updates, enabled, channels, thresholds...) }
+	}
+
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: config(10, `alert_config = { enabled = true, thresholds = [100, 80] }`),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(addr, "alert_config.enabled", "true"),
+					resource.TestCheckResourceAttr(addr, "alert_config.thresholds.#", "2"),
+					check(0, true, nil, 80, 100),
+				),
+			},
+			{ // The console adds channels, then the config changes a threshold.
+				PreConfig: func() { fake.consoleSets("alert_config", consoleAlerts(80, 100)) },
+				Config:    config(10, `alert_config = { enabled = true, thresholds = [50, 90] }`),
+				Check:     check(1, true, consoleChannels(), 50, 90),
+			},
+			{ // An unrelated change does not write the alerts.
+				Config: config(20, `alert_config = { enabled = true, thresholds = [50, 90] }`),
+				Check:  check(1, true, consoleChannels(), 50, 90),
+			},
+			{ // A threshold changed in the console is put back.
+				PreConfig: func() { fake.consoleSets("alert_config", consoleAlerts(70)) },
+				Config:    config(20, `alert_config = { enabled = true, thresholds = [50, 90] }`),
+				Check:     check(2, true, consoleChannels(), 50, 90),
+			},
+			{ // Dropping the block changes nothing.
+				Config:   config(20, ""),
+				PlanOnly: true,
+			},
+			{ // From here the console owns them, even beside another change.
+				PreConfig: func() { fake.consoleSets("alert_config", consoleAlerts(70)) },
+				Config:    config(30, ""),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(addr, "alert_config.thresholds.#", "1"),
+					check(2, true, consoleChannels(), 70),
+				),
+			},
+			{
+				ResourceName:      addr,
+				ImportState:       true,
+				ImportStateId:     fixtureTenantID + "/" + fakeUsagePolicyID,
+				ImportStateVerify: true,
+			},
+			{ // Off. The thresholds left out stay for when alerts are turned on again.
+				Config: config(30, `alert_config = { enabled = false }`),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr(addr, "alert_config.enabled", "false"),
+					check(3, false, consoleChannels(), 70),
+				),
+			},
+			{ // Another change beside a left-out thresholds does not lose them either.
+				Config: config(40, `alert_config = { enabled = false }`),
+				Check:  check(3, false, consoleChannels(), 70),
+			},
+		},
+	})
+
+	// Thresholds never set anywhere: the platform's defaults apply, stored as
+	// none. The second step sends the alerts again, with nothing lost by it.
+	fresh := &fakeUsagePolicies{}
+	srv2 := httptest.NewServer(fresh)
+	defer srv2.Close()
+	fake, srv = fresh, srv2
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: config(10, `alert_config = { enabled = true }`),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckNoResourceAttr(addr, "alert_config.thresholds.#"),
+					check(0, true, nil),
+				),
+			},
+			{
+				Config: config(20, `alert_config = { enabled = true }`),
+				Check:  check(1, true, nil),
+			},
+		},
+	})
+
+	// State that never recorded the console's alerts must not fail an apply.
+	old := &fakeUsagePolicies{hideAlertsOnRead: true}
+	srv3 := httptest.NewServer(old)
+	defer srv3.Close()
+	fake, srv = old, srv3
+	resource.UnitTest(t, resource.TestCase{
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{Config: config(10, "")},
+			{
+				PreConfig: func() { fake.consoleSets("alert_config", consoleAlerts(70)) },
+				Config:    config(20, ""),
+				Check:     check(0, true, consoleChannels(), 70),
+			},
+		},
+	})
+}
+
+func consoleChannels() any {
+	return []any{map[string]any{"type": "slack", "channel": "#ai-budget",
+		"provider_instance_id": "3b0c1d2e-4f5a-4b6c-8d7e-9f0a1b2c3d4e"}}
+}
+
+func consoleAlerts(thresholds ...float64) map[string]any {
+	pcts := make([]any, len(thresholds))
+	for i, p := range thresholds {
+		pcts[i] = p
+	}
+	return map[string]any{"enabled": true, "thresholds": pcts, "channels": consoleChannels()}
+}
+
+// consoleSets is someone saving the policy in the console between applies.
+func (f *fakeUsagePolicies) consoleSets(key string, v any) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.policy == nil || f.policy["alert_config"] == nil {
-		return fmt.Errorf("alert_config set outside Terraform was lost: %v", f.policy)
+	f.policy[key] = v
+	f.policy["version"] = f.policy["version"].(int) + 1
+}
+
+// checkAlerts compares the stored alert_config, and how many updates wrote it.
+func (f *fakeUsagePolicies) checkAlerts(updates int, enabled bool, channels any, thresholds ...float64) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	want := map[string]any{"enabled": enabled}
+	if len(thresholds) > 0 {
+		want["thresholds"] = thresholds
+	}
+	if channels != nil {
+		want["channels"] = channels
+	}
+	gotJSON, _ := json.Marshal(f.policy["alert_config"])
+	wantJSON, _ := json.Marshal(want)
+	if string(gotJSON) != string(wantJSON) {
+		return fmt.Errorf("stored alert_config = %s, want %s", gotJSON, wantJSON)
+	}
+	if f.alertUpdates != updates {
+		return fmt.Errorf("%d updates carried alert_config, want %d", f.alertUpdates, updates)
 	}
 	return nil
 }

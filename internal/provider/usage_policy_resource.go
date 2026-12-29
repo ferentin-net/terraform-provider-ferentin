@@ -9,13 +9,17 @@ import (
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/int64validator"
+	"github.com/hashicorp/terraform-plugin-framework-validators/setvalidator"
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/booldefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64default"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/objectplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/setplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringdefault"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
@@ -30,8 +34,8 @@ import (
 // #3497, #3501). The platform calls the stored object a token quota policy;
 // the API and this resource call it a usage policy.
 //
-// Not managed here: `alert_config` (budget threshold alerts). An update never
-// sends it, so alerts set in the console survive an apply.
+// `alert_config` is written only when the config sets it, and its channels are
+// never managed here: an update sends back the ones the policy has.
 type UsagePolicyResource struct {
 	sdk      *adminapi.SDKClient
 	tenantID string
@@ -56,6 +60,8 @@ type UsagePolicyResourceModel struct {
 	UnitLimits  *UsagePolicyUnitLimitsModel  `tfsdk:"unit_limits"`
 	Criteria    []PolicyCriteriaModel        `tfsdk:"criteria"`
 	EdgeTargets *UsagePolicyEdgeTargetsModel `tfsdk:"edge_targets"`
+	// An object and not a pointer: it is computed, so a plan can hold it unknown.
+	AlertConfig types.Object `tfsdk:"alert_config"`
 
 	Version           types.Int64  `tfsdk:"version"`
 	CreatedAt         types.String `tfsdk:"created_at"`
@@ -91,6 +97,16 @@ type UsagePolicyUnitLimitsModel struct {
 type UsagePolicyEdgeTargetsModel struct {
 	PublicEdge types.Bool `tfsdk:"public_edge"`
 	SiteIDs    types.List `tfsdk:"site_ids"`
+}
+
+type UsagePolicyAlertConfigModel struct {
+	Enabled    types.Bool `tfsdk:"enabled"`
+	Thresholds types.Set  `tfsdk:"thresholds"`
+}
+
+var usageAlertConfigAttrTypes = map[string]attr.Type{
+	"enabled":    types.BoolType,
+	"thresholds": types.SetType{ElemType: types.Int64Type},
 }
 
 // The platform's bounds (TokenQuotaPolicyCreateRequest), checked at plan so a
@@ -146,8 +162,9 @@ func (r *UsagePolicyResource) Schema(_ context.Context, _ resource.SchemaRequest
 			"Which callers share a budget is the `scope`: each user, each OAuth client, each LLM policy, " +
 			"one budget for everyone `criteria` match (`SHARED`), or each MCP server connection " +
 			"(`MCP_INSTANCE`). Monthly limits reset at 00:00 UTC on `period_anchor_day`.\n\n" +
-			"Budget alerts (`alert_config`) are not managed by this resource; alerts set in the console " +
-			"are left as they are.\n\n" +
+			"`alert_config` sets when administrators hear that a daily budget is filling up. Alerts set in " +
+			"the console are kept until the configuration sets `alert_config`, and the channels set on a " +
+			"policy in the console are always kept.\n\n" +
 			"## Import\n\n" +
 			"Import with `<tenant_id>/<policy_id>`, or `<policy_id>` alone when the provider's " +
 			"`tenant_id` is the policy's tenant:\n\n" +
@@ -330,6 +347,45 @@ func (r *UsagePolicyResource) Schema(_ context.Context, _ resource.SchemaRequest
 				},
 			},
 
+			"alert_config": schema.SingleNestedAttribute{
+				MarkdownDescription: "Alerts for administrators as a daily budget fills up. Only model calls " +
+					"through the cloud gateway raise them, against `token_limits.tokens_per_day` and " +
+					"`cost_limits.cost_per_day`; minute, month and unit limits raise none.\n\n" +
+					"Leave it out to keep the alerts the policy already has. Removing it from the " +
+					"configuration does not turn alerts off: set `enabled = false` for that.\n\n" +
+					"Slack channels and email addresses are not managed here. An update keeps the ones set " +
+					"on the policy in the console.",
+				Optional: true,
+				Computed: true,
+				// A null in state is not "no alerts": state written before this attribute
+				// existed has none, and planning null over console alerts fails the apply.
+				PlanModifiers: []planmodifier.Object{objectplanmodifier.UseNonNullStateForUnknown()},
+				// Every attribute in here is computed. Terraform takes a set value that is
+				// not for one the configuration dropped, and would plan a change on every
+				// policy whose alerts came from the console. validateAlertConfig makes
+				// `enabled` required instead.
+				Attributes: map[string]schema.Attribute{
+					"enabled": schema.BoolAttribute{
+						MarkdownDescription: "Whether the policy raises alerts. Required when `alert_config` is set.",
+						Optional:            true,
+						Computed:            true,
+					},
+					"thresholds": schema.SetAttribute{
+						MarkdownDescription: "Percentages of the daily budget, 1 to 100, that raise an alert, " +
+							"each at most once a day per budget. Leave it out to keep the ones the policy has, " +
+							"or to use 80 and 100 when it has none.",
+						Optional:      true,
+						Computed:      true,
+						PlanModifiers: []planmodifier.Set{setplanmodifier.UseNonNullStateForUnknown()},
+						ElementType:   types.Int64Type,
+						Validators: []validator.Set{
+							setvalidator.SizeAtLeast(1),
+							setvalidator.ValueInt64sAre(int64validator.Between(1, 100)),
+						},
+					},
+				},
+			},
+
 			"version": schema.Int64Attribute{
 				MarkdownDescription: "Optimistic-concurrency version, sent as If-Match on update and delete.",
 				Computed:            true,
@@ -416,6 +472,7 @@ func (r *UsagePolicyResource) ValidateConfig(ctx context.Context, req resource.V
 			"A usage policy must limit something: set `token_limits`, `cost_limits` or `unit_limits`.")
 	}
 	validateMCPInstanceScope(ctx, req, resp)
+	validateAlertConfig(ctx, req, resp)
 
 	var edge types.Object
 	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("edge_targets"), &edge)...)
@@ -459,6 +516,56 @@ func validateMCPInstanceScope(ctx context.Context, req resource.ValidateConfigRe
 			"`scope = \"MCP_INSTANCE\"` counts MCP traffic only, so its `cost_limits` must count MCP "+
 				"spend: set `cost_traffic = \"mcp\"` (it defaults to `llm`).")
 	}
+}
+
+// validateAlertConfig requires `enabled`, which the platform reads as off when
+// it is missing. It warns about alerts that are on for a policy that can raise
+// none. The platform accepts one and stays silent: it checks thresholds only
+// for model calls at the cloud gateway, against the daily token and dollar
+// limits.
+func validateAlertConfig(ctx context.Context, req resource.ValidateConfigRequest, resp *resource.ValidateConfigResponse) {
+	var alerts, tokens, cost, edge types.Object
+	var costTraffic types.String
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("alert_config"), &alerts)...)
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("token_limits"), &tokens)...)
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("cost_limits"), &cost)...)
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("cost_traffic"), &costTraffic)...)
+	resp.Diagnostics.Append(req.Config.GetAttribute(ctx, path.Root("edge_targets"), &edge)...)
+	if alerts.IsNull() || alerts.IsUnknown() {
+		return
+	}
+	enabled, _ := alerts.Attributes()["enabled"].(basetypes.BoolValue)
+	if enabled.IsNull() {
+		resp.Diagnostics.AddAttributeError(path.Root("alert_config").AtName("enabled"), "enabled is required",
+			"Set `enabled = true` to raise alerts or `enabled = false` to turn them off. To keep the alerts "+
+				"the policy already has, remove `alert_config`.")
+		return
+	}
+	// An unknown `enabled` reads as false here: nothing to warn about yet.
+	if !enabled.ValueBool() {
+		return
+	}
+	const neverRaised = "These alerts can never be raised"
+	if !edge.IsNull() && !edge.IsUnknown() {
+		if public, _ := edge.Attributes()["public_edge"].(basetypes.BoolValue); !public.IsUnknown() && !public.ValueBool() {
+			resp.Diagnostics.AddAttributeWarning(path.Root("alert_config"), neverRaised,
+				"Only the cloud gateway raises alerts, and `edge_targets` leaves it out. Edge sites enforce "+
+					"the limits without alerting. Set `edge_targets.public_edge = true` to cover the cloud gateway too.")
+			return
+		}
+	}
+	if tokens.IsUnknown() || cost.IsUnknown() || costTraffic.IsUnknown() {
+		return
+	}
+	dailyTokens, tokensUnknown := objectHasAValue(tokens, []string{"tokens_per_day"})
+	dailyCost, costUnknown := objectHasAValue(cost, []string{"cost_per_day"})
+	countsModelSpend := costTraffic.ValueString() != "mcp"
+	if dailyTokens || tokensUnknown || (countsModelSpend && (dailyCost || costUnknown)) {
+		return
+	}
+	resp.Diagnostics.AddAttributeWarning(path.Root("alert_config"), neverRaised,
+		"Alerts follow the daily budget for model calls, and this policy has none. Set "+
+			"`token_limits.tokens_per_day`, or `cost_limits.cost_per_day` with a `cost_traffic` of `llm` or `both`.")
 }
 
 // objectHasAValue reports whether any of fields is non-null in obj, and
@@ -542,6 +649,24 @@ func (r *UsagePolicyResource) Update(ctx context.Context, req resource.UpdateReq
 	}
 
 	version := strconv.FormatInt(state.Version.ValueInt64(), 10)
+	if alerts := plan.AlertConfig; !alerts.IsNull() && !alerts.IsUnknown() && !alerts.Equal(state.AlertConfig) {
+		// A present alert_config replaces the stored one whole, so what the config
+		// does not set goes back with it. If that changes after this read, the
+		// version sent below no longer matches and the update is refused.
+		current, err := r.sdk.UsagePolicies().Get(ctx, tenantID, state.PolicyID.ValueString())
+		if err != nil {
+			addSDKError(&resp.Diagnostics, "Failed to read the usage policy's current alerts", err)
+			return
+		}
+		cfg, diags := usageAlertConfigToSDK(ctx, alerts)
+		resp.Diagnostics.Append(diags...)
+		if resp.Diagnostics.HasError() {
+			return
+		}
+		keepUnsetAlerts(cfg, current.AlertConfig)
+		body.AlertConfig = cfg
+	}
+
 	pol, err := r.sdk.UsagePolicies().Update(ctx, tenantID, state.PolicyID.ValueString(), version, body)
 	if err != nil {
 		addSDKError(&resp.Diagnostics, "Failed to update usage policy", err)

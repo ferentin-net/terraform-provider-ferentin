@@ -5,7 +5,7 @@ subcategory: ""
 description: |-
   A usage policy: limits on tokens, dollars or one MCP server's units, per minute, day or month. A call that would pass a limit is refused (action = "ENFORCE") or only recorded ("MONITOR"). Set at least one of token_limits, cost_limits and unit_limits.
   Which callers share a budget is the scope: each user, each OAuth client, each LLM policy, one budget for everyone criteria match (SHARED), or each MCP server connection (MCP_INSTANCE). Monthly limits reset at 00:00 UTC on period_anchor_day.
-  Budget alerts (alert_config) are not managed by this resource; alerts set in the console are left as they are.
+  alert_config sets when administrators hear that a daily budget is filling up. Alerts set in the console are kept until the configuration sets alert_config, and the channels set on a policy in the console are always kept.
   Import
   Import with <tenant_id>/<policy_id>, or <policy_id> alone when the provider's tenant_id is the policy's tenant:
   
@@ -18,7 +18,7 @@ A usage policy: limits on tokens, dollars or one MCP server's units, per minute,
 
 Which callers share a budget is the `scope`: each user, each OAuth client, each LLM policy, one budget for everyone `criteria` match (`SHARED`), or each MCP server connection (`MCP_INSTANCE`). Monthly limits reset at 00:00 UTC on `period_anchor_day`.
 
-Budget alerts (`alert_config`) are not managed by this resource; alerts set in the console are left as they are.
+`alert_config` sets when administrators hear that a daily budget is filling up. Alerts set in the console are kept until the configuration sets `alert_config`, and the channels set on a policy in the console are always kept.
 
 ## Import
 
@@ -36,7 +36,8 @@ variable "lusha_server_id" {
   description = "UUID of the MCP server connection to cap. In a real config this is `ferentin_mcp_server.<name>.server_id`."
 }
 
-# Each developer-tier user gets 1M tokens a day and 20M a month.
+# Each developer-tier user gets 1M tokens a day and 20M a month. Administrators
+# hear when someone reaches 75% and 100% of the day's tokens.
 resource "ferentin_usage_policy" "developer_tokens" {
   name     = "developer-tokens"
   priority = 100
@@ -45,6 +46,11 @@ resource "ferentin_usage_policy" "developer_tokens" {
   token_limits = {
     tokens_per_day   = 1000000
     tokens_per_month = 20000000
+  }
+
+  alert_config = {
+    enabled    = true
+    thresholds = [75, 100]
   }
 
   criteria = [{
@@ -102,6 +108,11 @@ resource "ferentin_usage_policy" "lusha_credits" {
 ### Optional
 
 - `action` (String) What happens to a call that would pass a limit: `ENFORCE` refuses it (HTTP 429), `MONITOR` lets it through and records it, `DISABLED` does neither. Default `ENFORCE`.
+- `alert_config` (Attributes) Alerts for administrators as a daily budget fills up. Only model calls through the cloud gateway raise them, against `token_limits.tokens_per_day` and `cost_limits.cost_per_day`; minute, month and unit limits raise none.
+
+Leave it out to keep the alerts the policy already has. Removing it from the configuration does not turn alerts off: set `enabled = false` for that.
+
+Slack channels and email addresses are not managed here. An update keeps the ones set on the policy in the console. (see [below for nested schema](#nestedatt--alert_config))
 - `cost_limits` (Attributes) Limits on spend in US dollars, counting the traffic `cost_traffic` names. Set at least one. (see [below for nested schema](#nestedatt--cost_limits))
 - `cost_traffic` (String) Which spend `cost_limits` counts: `llm` (model calls, the default), `mcp` (metered MCP tool calls) or `both`.
 - `criteria` (Attributes List) Which calls the policy applies to. Each entry joins its `conditions` with `operator`; entries are ANDed. With no criteria the policy applies to all traffic in the tenant. (see [below for nested schema](#nestedatt--criteria))
@@ -126,6 +137,15 @@ resource "ferentin_usage_policy" "lusha_credits" {
 - `updated_at` (String) RFC 3339 timestamp of the most recent update.
 - `updated_by` (String) Principal that made the most recent update.
 - `version` (Number) Optimistic-concurrency version, sent as If-Match on update and delete.
+
+<a id="nestedatt--alert_config"></a>
+### Nested Schema for `alert_config`
+
+Optional:
+
+- `enabled` (Boolean) Whether the policy raises alerts. Required when `alert_config` is set.
+- `thresholds` (Set of Number) Percentages of the daily budget, 1 to 100, that raise an alert, each at most once a day per budget. Leave it out to keep the ones the policy has, or to use 80 and 100 when it has none.
+
 
 <a id="nestedatt--cost_limits"></a>
 ### Nested Schema for `cost_limits`

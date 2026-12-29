@@ -3,7 +3,8 @@ variable "lusha_server_id" {
   description = "UUID of the MCP server connection to cap. In a real config this is `ferentin_mcp_server.<name>.server_id`."
 }
 
-# Each developer-tier user gets 1M tokens a day and 20M a month.
+# Each developer-tier user gets 1M tokens a day and 20M a month. Administrators
+# hear when someone reaches 75% and 100% of the day's tokens.
 resource "ferentin_usage_policy" "developer_tokens" {
   name     = "developer-tokens"
   priority = 100
@@ -12,6 +13,11 @@ resource "ferentin_usage_policy" "developer_tokens" {
   token_limits = {
     tokens_per_day   = 1000000
     tokens_per_month = 20000000
+  }
+
+  alert_config = {
+    enabled    = true
+    thresholds = [75, 100]
   }
 
   criteria = [{
