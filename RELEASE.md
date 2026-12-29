@@ -121,7 +121,7 @@ Mac. For an Intel Mac use `darwin_amd64`; for a Linux x86-64 machine use
 mkdir -p ferentin-tofu-local
 cd ferentin-tofu-local
 
-version=0.2.0
+version=0.3.0
 platform=darwin_arm64
 archive="terraform-provider-ferentin_${version}_${platform}.zip"
 mkdir -p .provider-downloads
@@ -220,7 +220,7 @@ terraform {
   required_providers {
     ferentin = {
       source  = "ferentin-net/ferentin"
-      version = "= 0.2.0"
+      version = "= 0.3.0"
     }
   }
 }
