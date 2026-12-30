@@ -63,7 +63,8 @@ resource "ferentin_endpoint_sandbox" "this" {
   include_derived_domains = true
 
   # Claude Code's own web fetch and search run outside the sandbox. Hold them to
-  # the same domains. Needs every active device on an agent that supports it.
+  # the same domains. Turning on the first needs every active device on an agent that
+  # supports it.
   # restrict_web_fetch  = true
   # restrict_web_search = true
 
@@ -82,7 +83,7 @@ The platform trims, lowercases and strips trailing dots; Terraform keeps your sp
 - `description` (String) Free-form admin note. Never reaches the device. At most 500 characters.
 - `filesystem` (Attributes) Folders sandboxed commands may write or must not touch. **Omit the block** to keep the devices' credential template: they deny `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config/gh`, `~/.config/gcloud`, `~/.azure` and `~/Library/Keychains` (see `default_denied_paths`; agents before the release after 1.6.69 leave out `~/.config/gcloud` and `~/.azure`) and allow nothing extra writable. Present, it is taken as written. (see [below for nested schema](#nestedatt--filesystem))
 - `include_derived_domains` (Boolean) Also allow the hosts the tenant already allows elsewhere: unconditioned allow destination rules, approved MCP servers and the Ferentin gateway. Derived hosts come after yours and are cut first if the list would pass 256. Default `true`.
-- `restrict_web_fetch` (Boolean) Hold Claude Code's own web fetch tool to the same domains as sandboxed commands: `allowed_domains`, plus the derived ones when they are included. The tool runs outside the sandbox, so the device's hook denies the call. With no domains, every fetch is denied. Unset leaves what the platform has (`false` on a new policy); set `false` to turn it off. `true` needs `claude-code` enabled, and the platform refuses it (409) until every active device runs an agent that reads it.
+- `restrict_web_fetch` (Boolean) Hold Claude Code's own web fetch tool to the same domains as sandboxed commands: `allowed_domains`, plus the derived ones when they are included. The tool runs outside the sandbox, so the device's hook denies the call. With no domains, every fetch is denied. Unset leaves what the platform has (`false` on a new policy); set `false` to turn it off. `true` needs `claude-code` enabled. The platform refuses (409) to start restricting web tools until every active device runs an agent that reads the setting: the first of the two set to `true`, or `claude-code` enabled while one is saved as `true`. With one in force, the other is not checked, and a device on an older agent stays unrestricted.
 - `restrict_web_search` (Boolean) Deny Claude Code's own web search tool unless the call is limited to allowed domains. The search query itself still goes to Anthropic. Otherwise as `restrict_web_fetch`.
 - `tenant_id` (String)
 - `tools` (Attributes Map) Per AI tool, keyed by the hook vendor's name: `claude-code`, `codex`, `copilot`, `cursor`, `antigravity`. A tool absent from the map, or with `enabled = false`, is left to whoever else manages its sandbox. (see [below for nested schema](#nestedatt--tools))
