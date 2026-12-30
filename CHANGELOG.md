@@ -12,7 +12,8 @@ the provider adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   hold Claude Code's own web fetch and web search tools, which run outside the
   sandbox, to the same domains as sandboxed commands. Unset keeps what the
   platform has, so existing configurations plan no change. The platform refuses
-  `true` until every active device runs an agent that reads the setting.
+  to turn on the first one until every active device runs an agent that reads the
+  setting.
 
 ## [0.3.0] - 2026-12-29
 
