@@ -78,6 +78,7 @@ resource "ferentin_endpoint_policy_settings" "contractors" {
   unnamed_flow_exempt_cidrs  = ["203.0.113.0/24"]
 
   # Deny tool calls that match an MCP `block` rule. A device whose agent cannot
-  # deny (before 1.2.74) lets the call run.
+  # deny (before 1.2.74) lets the call run and stops taking policy updates until
+  # the agent is updated.
   hook_rule_enforcement = "enforce"
 }

@@ -274,8 +274,9 @@ func (r *EndpointPolicySettingsResource) Schema(_ context.Context, _ resource.Sc
 					"`PreToolUse` and Copilot `preToolUse`)\n\n" +
 					"Omit to keep the current value (the platform's default on a new row).\n\n" +
 					"~> `enforce` is saved whatever agent builds the devices run. A device whose agent cannot " +
-					"deny (before 1.2.74) lets the call run. The console's Posture tab says how many devices " +
-					"in the scope can deny.",
+					"deny (before 1.2.74) lets the call run and stops taking policy updates: it refuses the new " +
+					"policy and keeps its last one until the agent is updated. The console's Posture tab says how " +
+					"many devices in the scope can deny.",
 				// Computed + UseStateForUnknown, no Default — see the note at the top of the file.
 				Optional:      true,
 				Computed:      true,

@@ -131,7 +131,8 @@ resource "ferentin_endpoint_policy_settings" "contractors" {
   unnamed_flow_exempt_cidrs  = ["203.0.113.0/24"]
 
   # Deny tool calls that match an MCP `block` rule. A device whose agent cannot
-  # deny (before 1.2.74) lets the call run.
+  # deny (before 1.2.74) lets the call run and stops taking policy updates until
+  # the agent is updated.
   hook_rule_enforcement = "enforce"
 }
 ```
@@ -188,7 +189,7 @@ This is part of the resource **identity**, not a mutable field: changing it forc
 
 Omit to keep the current value (the platform's default on a new row).
 
-~> `enforce` is saved whatever agent builds the devices run. A device whose agent cannot deny (before 1.2.74) lets the call run. The console's Posture tab says how many devices in the scope can deny.
+~> `enforce` is saved whatever agent builds the devices run. A device whose agent cannot deny (before 1.2.74) lets the call run and stops taking policy updates: it refuses the new policy and keeps its last one until the agent is updated. The console's Posture tab says how many devices in the scope can deny.
 - `local_mcp_block_enabled` (Boolean) Block every locally spawned (stdio) MCP server in this scope. Absolute: it beats an approved registry entry and a matching `allow` rule. Remote MCP servers are unaffected. Exceptions are made by turning this off for a device group. Omit to keep the current value.
 
 ~> Turning it on requires the fleet on an agent that implements the control: an older agent refuses the posture section and keeps its last-known-good policy.

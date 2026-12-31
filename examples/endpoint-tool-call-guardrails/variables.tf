@@ -32,8 +32,9 @@ variable "pilot_hook_rule_enforcement" {
   description = <<-EOT
     What a matching tool call rule does in the pilot group: shadow or enforce.
 
-    A device whose agent cannot deny (before 1.2.74) lets the call run under
-    `enforce`. The console's Posture tab says how many devices can deny.
+    Under `enforce`, a device whose agent cannot deny (before 1.2.74) lets the
+    call run and stops taking policy updates until the agent is updated. The
+    console's Posture tab says how many devices can deny.
   EOT
   default     = "shadow"
 

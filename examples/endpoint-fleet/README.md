@@ -98,8 +98,9 @@ nothing. When the counts look right:
 terraform apply -var hook_rule_enforcement=enforce
 ```
 
-A device whose agent cannot deny (before 1.2.74) lets the call run. The
-console's Posture tab says how many devices in each scope can deny.
+A device whose agent cannot deny (before 1.2.74) lets the call run and stops
+taking policy updates until the agent is updated. The console's Posture tab says
+how many devices in each scope can deny.
 
 ## Sharp edges
 

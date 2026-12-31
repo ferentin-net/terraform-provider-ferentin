@@ -92,7 +92,8 @@ resource "ferentin_endpoint_policy_settings" "default" {
 }
 
 # The pilot group's override. `enforce` denies on every device in the group
-# whose agent can deny; on an older one the call still runs.
+# whose agent can deny. One older than 1.2.74 lets the call run and stops taking
+# policy updates until its agent is updated.
 resource "ferentin_endpoint_policy_settings" "pilot" {
   device_group_id = ferentin_device_group.pilot.group_id
 

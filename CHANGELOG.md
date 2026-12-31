@@ -21,8 +21,9 @@ the provider adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   (ferentin-net/ferentin-platform#3011, ferentin-net/ferentin-platform#3830): the
   platform saves both whatever agent builds the devices run, so the provider no
   longer reports a conflict on them as fleet readiness. A device whose agent
-  cannot deny lets the call run, and one whose agent cannot record records
-  nothing. `credential_protection = "report_only"` still needs every active
+  cannot deny (before 1.2.74) lets the call run and stops taking policy updates
+  until the agent is updated. One whose agent cannot record records nothing.
+  `credential_protection = "report_only"` still needs every active
   device in the scope to read it.
 
 ## [0.3.0] - 2026-12-29

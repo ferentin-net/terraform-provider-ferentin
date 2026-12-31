@@ -113,8 +113,9 @@ variable "hook_rule_enforcement" {
       shadow  — count what a `block` rule would deny, deny nothing.
       enforce — deny the tool call.
 
-    A device whose agent cannot deny (before 1.2.74) lets the call run under
-    `enforce`. The console's Posture tab says how many devices can deny.
+    Under `enforce`, a device whose agent cannot deny (before 1.2.74) lets the
+    call run and stops taking policy updates until the agent is updated. The
+    console's Posture tab says how many devices can deny.
   EOT
   default     = "shadow"
 

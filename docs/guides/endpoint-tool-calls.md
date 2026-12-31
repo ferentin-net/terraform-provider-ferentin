@@ -116,7 +116,7 @@ Move it with a variable:
 terraform apply -var pilot_hook_rule_enforcement=enforce
 ```
 
-**`enforce` denies only on devices whose agent can deny**, which takes agent 1.2.74 or later. It is saved whatever the devices run, and on a device that cannot deny the call still runs. The console's Posture tab says how many devices in the scope can deny and links to the rest, so you can update them.
+**`enforce` denies only on devices whose agent can deny**, which takes agent 1.2.74 or later. It is saved whatever the devices run, and on a device that cannot deny the call still runs. **A device on an agent older than 1.2.74 also stops taking policy updates**: it refuses the new policy and keeps its last one until the agent is updated. The console's Posture tab says how many devices in the scope can deny and links to the rest, so update them before you activate.
 
 ## 5. Then the tenant
 
@@ -272,7 +272,8 @@ resource "ferentin_endpoint_policy_settings" "default" {
 }
 
 # The pilot group's override. `enforce` denies on every device in the group
-# whose agent can deny; on an older one the call still runs.
+# whose agent can deny. One older than 1.2.74 lets the call run and stops taking
+# policy updates until its agent is updated.
 resource "ferentin_endpoint_policy_settings" "pilot" {
   device_group_id = ferentin_device_group.pilot.group_id
 

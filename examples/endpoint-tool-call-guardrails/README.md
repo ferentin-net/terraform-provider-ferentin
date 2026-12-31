@@ -48,9 +48,10 @@ terraform apply -var pilot_hook_rule_enforcement=enforce \
 Activate in the admin console after each apply: `apply` only stages the
 change. Add devices to the pilot group in the console or from your MDM.
 
-`enforce` denies on every device whose agent can deny (1.2.74 or later). On an
-older one the call still runs. The console's Posture tab says how many devices in
-the scope can deny and links to the rest.
+`enforce` denies on every device whose agent can deny (1.2.74 or later). An older
+one lets the call run and stops taking policy updates until its agent is updated.
+The console's Posture tab says how many devices in the scope can deny and links to
+the rest.
 
 ## Sharp edges
 
