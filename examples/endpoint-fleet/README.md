@@ -89,19 +89,17 @@ blocked on the device.
 
 ### Call-time enforcement
 
-`hook_rule_enforcement` is its own variable, not part of the stage, because the
-platform refuses `enforce` (409) until every active device in a scope runs an
-agent build that enforces call-time rules. At the default `shadow`, the
+`hook_rule_enforcement` is its own variable, not part of the stage, so you can
+read what the rules would deny before they deny it. At the default `shadow`, the
 `tool_behavior` block above counts the shell calls it would deny and denies
-nothing. Check `hookRuleEnforcementCoverage` on the posture fleet status in the
-console, then:
+nothing. When the counts look right:
 
 ```sh
 terraform apply -var hook_rule_enforcement=enforce
 ```
 
-The provider reports a refused move to `enforce` as a fleet-readiness error,
-not a conflict.
+A device whose agent cannot deny (before 1.2.74) lets the call run. The
+console's Posture tab says how many devices in each scope can deny.
 
 ## Sharp edges
 

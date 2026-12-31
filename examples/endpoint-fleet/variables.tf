@@ -113,10 +113,8 @@ variable "hook_rule_enforcement" {
       shadow  — count what a `block` rule would deny, deny nothing.
       enforce — deny the tool call.
 
-    The platform refuses `enforce` (409) until every active device in a scope
-    runs an agent build that enforces call-time rules. Check
-    hookRuleEnforcementCoverage on the posture fleet status in the console
-    before switching.
+    A device whose agent cannot deny (before 1.2.74) lets the call run under
+    `enforce`. The console's Posture tab says how many devices can deny.
   EOT
   default     = "shadow"
 

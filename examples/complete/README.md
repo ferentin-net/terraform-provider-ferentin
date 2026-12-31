@@ -64,9 +64,9 @@ arrows write the same field, so don't split ownership of ordering between
 Terraform and the console — they will fight on every plan.
 
 **Call-time MCP blocks start in `shadow`.** The contractors' shell rule
-counts what it would deny until `hook_rule_enforcement = "enforce"`, which the
-platform refuses until every active device in the scope runs an agent that
-enforces call-time rules.
+counts what it would deny until `hook_rule_enforcement = "enforce"`. From then
+on it denies on every device whose agent can (1.2.74 or later); on an older one
+the call still runs.
 
 **`ferentin_endpoint_policy_settings` is an upsert, and destroying the
 tenant-default row does not reset it.** The platform refuses to delete a row

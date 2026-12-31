@@ -91,8 +91,8 @@ resource "ferentin_endpoint_policy_settings" "default" {
   hook_rule_enforcement = var.tenant_hook_rule_enforcement
 }
 
-# The pilot group's override. Moving it to `enforce` is refused (409) until
-# every active device in the group runs an agent build that can deny.
+# The pilot group's override. `enforce` denies on every device in the group
+# whose agent can deny; on an older one the call still runs.
 resource "ferentin_endpoint_policy_settings" "pilot" {
   device_group_id = ferentin_device_group.pilot.group_id
 

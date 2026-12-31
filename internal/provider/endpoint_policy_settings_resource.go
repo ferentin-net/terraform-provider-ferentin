@@ -181,7 +181,8 @@ func (r *EndpointPolicySettingsResource) Schema(_ context.Context, _ resource.Sc
 			"resource block or dropping a module reaches the same code path as an explicit " +
 			"destroy. To stand enforcement down, apply the permissive posture first, then " +
 			"destroy. A group override *is* genuinely deleted, and the group falls back to the " +
-			"tenant default.\n\n" +
+			"tenant default for every setting, `hook_rule_enforcement` included: when the tenant's is " +
+			"`enforce`, a group that only counted starts to deny.\n\n" +
 			"~> **A group whose MCP scope defaults differ from the tenant's keeps its posture on " +
 			"destroy.** The platform refuses a delete that would change the group's " +
 			"`ferentin_mcp_scope_defaults` by falling back " +
@@ -272,10 +273,9 @@ func (r *EndpointPolicySettingsResource) Schema(_ context.Context, _ resource.Sc
 					"`beforeShellExecution` / `beforeMCPExecution` and, from agent 1.6.51, Codex " +
 					"`PreToolUse` and Copilot `preToolUse`)\n\n" +
 					"Omit to keep the current value (the platform's default on a new row).\n\n" +
-					"~> Moving a row to `enforce` is refused with 409 until every active device in its " +
-					"scope runs an agent build that enforces call-time rules (see " +
-					"`hookRuleEnforcementCoverage` on the posture fleet status in the console). A row " +
-					"already on `enforce` saves normally.",
+					"~> `enforce` is saved whatever agent builds the devices run. A device whose agent cannot " +
+					"deny (before 1.2.74) lets the call run. The console's Posture tab says how many devices " +
+					"in the scope can deny.",
 				// Computed + UseStateForUnknown, no Default — see the note at the top of the file.
 				Optional:      true,
 				Computed:      true,
@@ -305,10 +305,8 @@ func (r *EndpointPolicySettingsResource) Schema(_ context.Context, _ resource.Sc
 					"* `on` — record the host of each site an agent asked to open, never the full address\n\n" +
 					"Turning it off stops new sites from being stored as soon as it is applied. Sites already " +
 					"recorded stay until their record expires. Omit to keep the current value.\n\n" +
-					"~> Moving a scope to `on` is refused with 409 until every active device in it reports an " +
-					"agent build that reads this setting: an older build would stop taking policy updates. A " +
-					"scope already on `on` saves normally. An older device that joins the scope later has the " +
-					"same problem, so update it first.\n\n" +
+					"~> Devices record from agent 1.6.79. `on` is saved whatever agent builds the devices run: " +
+					"an older agent records nothing, and the rest of its policy still applies.\n\n" +
 					"~> The tenant default does not cover a device group that has its own row. Set it on that " +
 					"group's row too.",
 				Optional:      true,
@@ -958,70 +956,31 @@ func omitUnconfigured(body *adminapi.EndpointPolicySettingsWrite, config Endpoin
 	}
 }
 
-// addEndpointSettingsWriteError gives the three 409s this upsert can produce
-// their own messages. addSDKError's conflict text is about a name or slug
+// addEndpointSettingsWriteError gives the fleet-readiness 409 this upsert can
+// produce its own message. addSDKError's conflict text is about a name or slug
 // already in use, which is wrong here: the platform refuses a MOVE to
-// hook_rule_enforcement `enforce`, to credential_protection `report_only` or to
-// browser_destination_recording `on` with 409 until the scope's fleet runs a
-// build that reads it.
+// credential_protection `report_only` with 409 until every active device in the
+// scope runs a build that reads it. No other setting this resource writes is
+// refused over the devices' builds.
 //
 // Only a move qualifies: the request must send the value and the prior value
 // must not already be it (a row already there saves normally, so a 409 on it is
 // something else). prior is the zero model on Create, where the row may or may
-// not exist, so every value it sends counts as a move.
+// not exist, so sending the value counts as a move.
 func addEndpointSettingsWriteError(diags *diag.Diagnostics, op string, err error,
 	sent adminapi.EndpointPolicySettingsWrite, prior EndpointPolicySettingsResourceModel) {
-	if !errors.Is(err, adminapi.ErrConflict) {
-		addSDKError(diags, op, err)
-		return
-	}
-	movesToEnforce := sent.HookRuleEnforcement != nil &&
-		string(*sent.HookRuleEnforcement) == "enforce" && prior.HookRuleEnforcement.ValueString() != "enforce"
 	movesCredentialsToReportOnly := sent.CredentialProtection != nil &&
 		string(*sent.CredentialProtection) == "report_only" &&
 		prior.CredentialProtection.ValueString() != "report_only"
-	turnsRecordingOn := sent.BrowserDestinationRecording != nil &&
-		string(*sent.BrowserDestinationRecording) == "on" &&
-		prior.BrowserDestinationRecording.ValueString() != "on"
-	var causes []string
-	if movesToEnforce {
-		causes = append(causes, "hook_rule_enforcement = \"enforce\" needs every active device in the scope "+
-			"to run an agent build that enforces call-time MCP rules. Check `hookRuleEnforcementCoverage` "+
-			"on the posture fleet status in the admin console, update or retire the devices it lists, "+
-			"then re-apply. Until then, keep `hook_rule_enforcement = \"shadow\"` to count what the rules "+
-			"would deny.")
-	}
-	if movesCredentialsToReportOnly {
-		causes = append(causes, "credential_protection = \"report_only\" needs every active device in the "+
-			"scope to report an agent build that reads it; an older build keeps denying the credential "+
-			"commands whatever the console says. Update or retire those devices, then re-apply.")
-	}
-	if turnsRecordingOn {
-		causes = append(causes, "browser_destination_recording = \"on\" needs every active device in the "+
-			"scope to report an agent build that reads it; an older build would stop taking policy "+
-			"updates. Update or retire those devices, then re-apply.")
-	}
-	if len(causes) == 0 {
+	if !errors.Is(err, adminapi.ErrConflict) || !movesCredentialsToReportOnly {
 		addSDKError(diags, op, err)
 		return
 	}
-	attrs := make([]string, 0, 3)
-	if movesToEnforce {
-		attrs = append(attrs, "hook_rule_enforcement = \"enforce\"")
-	}
-	if movesCredentialsToReportOnly {
-		attrs = append(attrs, "credential_protection = \"report_only\"")
-	}
-	if turnsRecordingOn {
-		attrs = append(attrs, "browser_destination_recording = \"on\"")
-	}
-	detail := "The platform refuses this move until the scope's fleet can carry it. "
-	if len(causes) > 1 {
-		detail += fmt.Sprintf("This apply makes %d such moves; any of them can be the one refused.\n\n", len(causes))
-	}
 	diags.AddError(
-		fmt.Sprintf("%s — fleet not ready for %s", op, strings.Join(attrs, " or ")),
-		detail+strings.Join(causes, "\n\n")+"\n\nDetails: "+err.Error(),
+		op+" — fleet not ready for credential_protection = \"report_only\"",
+		"The platform refuses this move until every active device in the scope reports an agent build "+
+			"that reads it; an older build keeps denying the credential commands whatever the console "+
+			"says. Update or retire those devices, then re-apply.\n\nDetails: "+err.Error(),
 	)
 }
 

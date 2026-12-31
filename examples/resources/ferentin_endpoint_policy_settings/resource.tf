@@ -37,8 +37,7 @@ resource "ferentin_endpoint_policy_settings" "default" {
   credential_protection = "enforce"
 
   # Do not record which sites AI agents ask to open in a browser on people's
-  # devices. The platform's default. The platform refuses `on` (409) until every
-  # active device in the scope runs an agent that reads the setting.
+  # devices. The platform's default. With `on`, devices record from agent 1.6.79.
   browser_destination_recording = "off"
 
   # Record the hosts that local MCP servers connect to. The platform's default.
@@ -78,8 +77,7 @@ resource "ferentin_endpoint_policy_settings" "contractors" {
   unnamed_flow_block_enabled = true
   unnamed_flow_exempt_cidrs  = ["203.0.113.0/24"]
 
-  # Deny tool calls that match an MCP `block` rule. The platform refuses this
-  # (409) until every active device in the group runs an agent that enforces
-  # call-time rules; check hookRuleEnforcementCoverage in the console first.
+  # Deny tool calls that match an MCP `block` rule. A device whose agent cannot
+  # deny (before 1.2.74) lets the call run.
   hook_rule_enforcement = "enforce"
 }

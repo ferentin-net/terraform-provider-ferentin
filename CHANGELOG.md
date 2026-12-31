@@ -11,9 +11,19 @@ the provider adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - **`restrict_web_fetch` and `restrict_web_search` on `ferentin_endpoint_sandbox`**:
   hold Claude Code's own web fetch and web search tools, which run outside the
   sandbox, to the same domains as sandboxed commands. Unset keeps what the
-  platform has, so existing configurations plan no change. The platform refuses
-  to turn on the first one until every active device runs an agent that reads the
-  setting.
+  platform has, so existing configurations plan no change. They are saved
+  whatever agents the devices run: a device whose agent does not support them
+  stays unrestricted.
+
+### Changed
+- **`hook_rule_enforcement = "enforce"` and `browser_destination_recording = "on"`
+  no longer wait for the whole fleet**
+  (ferentin-net/ferentin-platform#3011, ferentin-net/ferentin-platform#3830): the
+  platform saves both whatever agent builds the devices run, so the provider no
+  longer reports a conflict on them as fleet readiness. A device whose agent
+  cannot deny lets the call run, and one whose agent cannot record records
+  nothing. `credential_protection = "report_only"` still needs every active
+  device in the scope to read it.
 
 ## [0.3.0] - 2026-12-29
 

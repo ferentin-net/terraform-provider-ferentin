@@ -287,7 +287,7 @@ resource "ferentin_endpoint_policy_settings" "default" {
   default_destination_action = local.stage.default_destination_action
 
   # Call-time MCP blocks: `shadow` counts, `enforce` denies. Kept off the stage
-  # map because the platform refuses `enforce` until the fleet supports it.
+  # map so the counts can be read before anything is denied.
   hook_rule_enforcement = var.hook_rule_enforcement
 
   # From the `steer` stage on, approved MCP client configs found on the device

@@ -17,49 +17,10 @@ import (
 	"github.com/ferentin-net/ferentin-cli-app/pkg/adminapi/gen"
 )
 
-// The 409 a MOVE to `enforce` gets is about fleet readiness, not a name clash,
-// so it must not be reported with addSDKError's "already in use" text. A row
-// already on `enforce` saves normally, so a 409 on it, like any request that
-// does not send `enforce`, keeps the generic message.
-func TestAddEndpointSettingsWriteError_EnforceConflict(t *testing.T) {
-	conflict := fmt.Errorf("upsert: %w", adminapi.ErrConflict)
-	sending := func(v string) adminapi.EndpointPolicySettingsWrite {
-		h := gen.EndpointPolicySettingsRequestHookRuleEnforcement(v)
-		return adminapi.EndpointPolicySettingsWrite{HookRuleEnforcement: &h}
-	}
-
-	for name, tc := range map[string]struct {
-		sent      adminapi.EndpointPolicySettingsWrite
-		prior     types.String
-		wantFleet bool
-	}{
-		"create sending enforce":     {sending("enforce"), types.StringNull(), true},
-		"shadow to enforce":          {sending("enforce"), types.StringValue("shadow"), true},
-		"already enforcing":          {sending("enforce"), types.StringValue("enforce"), false},
-		"sending shadow":             {sending("shadow"), types.StringValue("enforce"), false},
-		"not sent (config omits it)": {adminapi.EndpointPolicySettingsWrite{}, types.StringValue("enforce"), false},
-	} {
-		var d diag.Diagnostics
-		addEndpointSettingsWriteError(&d, "Failed to update endpoint policy settings", conflict, tc.sent,
-			EndpointPolicySettingsResourceModel{HookRuleEnforcement: tc.prior})
-		if len(d.Errors()) != 1 {
-			t.Fatalf("%s: errors = %v, want exactly one", name, d.Errors())
-		}
-		summary := d.Errors()[0].Summary()
-		if got := strings.Contains(summary, "fleet not ready"); got != tc.wantFleet {
-			t.Errorf("%s: summary = %q, want fleet-readiness message = %v", name, summary, tc.wantFleet)
-		}
-		if tc.wantFleet && !strings.Contains(d.Errors()[0].Detail(), "hookRuleEnforcementCoverage") {
-			t.Errorf("%s: detail does not point at hookRuleEnforcementCoverage", name)
-		}
-		if !tc.wantFleet && !strings.Contains(summary, "conflict with existing resource") {
-			t.Errorf("%s: summary = %q, want addSDKError's generic conflict message", name, summary)
-		}
-	}
-}
-
-// credential_protection's 409 is the other way round: the platform refuses a
-// move to report_only until the fleet reads it.
+// The 409 a MOVE to credential_protection report_only gets is about fleet
+// readiness, not a name clash, so it must not be reported with addSDKError's
+// "already in use" text. A row already on report_only saves normally, so a 409
+// on it, like any request that does not send it, keeps the generic message.
 func TestAddEndpointSettingsWriteError_CredentialReportOnlyConflict(t *testing.T) {
 	conflict := fmt.Errorf("upsert: %w", adminapi.ErrConflict)
 	sending := func(v string) adminapi.EndpointPolicySettingsWrite {
@@ -84,67 +45,38 @@ func TestAddEndpointSettingsWriteError_CredentialReportOnlyConflict(t *testing.T
 			t.Fatalf("%s: errors = %v, want exactly one", name, d.Errors())
 		}
 		summary := d.Errors()[0].Summary()
-		if got := strings.Contains(summary, "credential_protection"); got != tc.wantFleet {
+		if got := strings.Contains(summary, "fleet not ready for credential_protection"); got != tc.wantFleet {
 			t.Errorf("%s: summary = %q, want credential readiness message = %v", name, summary, tc.wantFleet)
 		}
-	}
-
-	// Both moves in one apply name both.
-	h := gen.EndpointPolicySettingsRequestHookRuleEnforcement("enforce")
-	body := sending("report_only")
-	body.HookRuleEnforcement = &h
-	var d diag.Diagnostics
-	addEndpointSettingsWriteError(&d, "op", conflict, body, EndpointPolicySettingsResourceModel{})
-	if s := d.Errors()[0].Summary(); !strings.Contains(s, "hook_rule_enforcement") || !strings.Contains(s, "credential_protection") {
-		t.Errorf("summary = %q, want both moves named", s)
+		if !tc.wantFleet && !strings.Contains(summary, "conflict with existing resource") {
+			t.Errorf("%s: summary = %q, want addSDKError's generic conflict message", name, summary)
+		}
 	}
 }
 
-// browser_destination_recording's 409 (platform#3830) refuses turning it on
-// until the fleet reads it. Turning it off is never refused.
-func TestAddEndpointSettingsWriteError_BrowserRecordingConflict(t *testing.T) {
+// The platform saves hook_rule_enforcement `enforce` and
+// browser_destination_recording `on` whatever the fleet runs, so neither is
+// blamed for a 409: not alone, and not beside the one move that is refused.
+func TestAddEndpointSettingsWriteError_UngatedMoves(t *testing.T) {
 	conflict := fmt.Errorf("upsert: %w", adminapi.ErrConflict)
-	sending := func(v string) adminapi.EndpointPolicySettingsWrite {
-		b := gen.EndpointPolicySettingsRequestBrowserDestinationRecording(v)
-		return adminapi.EndpointPolicySettingsWrite{BrowserDestinationRecording: &b}
-	}
-	for name, tc := range map[string]struct {
-		sent      adminapi.EndpointPolicySettingsWrite
-		prior     types.String
-		wantFleet bool
-	}{
-		"create sending on":          {sending("on"), types.StringNull(), true},
-		"off to on":                  {sending("on"), types.StringValue("off"), true},
-		"already on":                 {sending("on"), types.StringValue("on"), false},
-		"sending off":                {sending("off"), types.StringValue("on"), false},
-		"not sent (config omits it)": {adminapi.EndpointPolicySettingsWrite{}, types.StringValue("off"), false},
-	} {
-		var d diag.Diagnostics
-		addEndpointSettingsWriteError(&d, "Failed to update endpoint policy settings", conflict, tc.sent,
-			EndpointPolicySettingsResourceModel{BrowserDestinationRecording: tc.prior})
-		if len(d.Errors()) != 1 {
-			t.Fatalf("%s: errors = %v, want exactly one", name, d.Errors())
-		}
-		summary := d.Errors()[0].Summary()
-		if got := strings.Contains(summary, "browser_destination_recording"); got != tc.wantFleet {
-			t.Errorf("%s: summary = %q, want recording readiness message = %v", name, summary, tc.wantFleet)
-		}
-	}
-
-	// All three moves in one apply are named, and counted.
 	h := gen.EndpointPolicySettingsRequestHookRuleEnforcement("enforce")
-	c := gen.EndpointPolicySettingsRequestCredentialProtection("report_only")
-	body := sending("on")
-	body.HookRuleEnforcement, body.CredentialProtection = &h, &c
+	b := gen.EndpointPolicySettingsRequestBrowserDestinationRecording("on")
+	body := adminapi.EndpointPolicySettingsWrite{HookRuleEnforcement: &h, BrowserDestinationRecording: &b}
+
 	var d diag.Diagnostics
 	addEndpointSettingsWriteError(&d, "op", conflict, body, EndpointPolicySettingsResourceModel{})
-	for _, attr := range []string{"hook_rule_enforcement", "credential_protection", "browser_destination_recording"} {
-		if s := d.Errors()[0].Summary(); !strings.Contains(s, attr) {
-			t.Errorf("summary = %q, want %s named", s, attr)
-		}
+	if s := d.Errors()[0].Summary(); !strings.Contains(s, "conflict with existing resource") {
+		t.Errorf("summary = %q, want addSDKError's generic conflict message", s)
 	}
-	if s := d.Errors()[0].Detail(); !strings.Contains(s, "3 such moves") {
-		t.Errorf("detail = %q, want the three moves counted", s)
+
+	c := gen.EndpointPolicySettingsRequestCredentialProtection("report_only")
+	body.CredentialProtection = &c
+	d = nil
+	addEndpointSettingsWriteError(&d, "op", conflict, body, EndpointPolicySettingsResourceModel{})
+	text := d.Errors()[0].Summary() + d.Errors()[0].Detail()
+	if !strings.Contains(text, "credential_protection") ||
+		strings.Contains(text, "hook_rule_enforcement") || strings.Contains(text, "browser_destination_recording") {
+		t.Errorf("error = %q, want only credential_protection named", text)
 	}
 }
 

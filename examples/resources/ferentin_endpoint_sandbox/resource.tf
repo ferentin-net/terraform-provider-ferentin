@@ -27,8 +27,8 @@ resource "ferentin_endpoint_sandbox" "this" {
   include_derived_domains = true
 
   # Claude Code's own web fetch and search run outside the sandbox. Hold them to
-  # the same domains. Turning on the first needs every active device on an agent that
-  # supports it.
+  # the same domains. On a device whose agent does not support it they stay
+  # unrestricted.
   # restrict_web_fetch  = true
   # restrict_web_search = true
 

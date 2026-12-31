@@ -48,10 +48,9 @@ terraform apply -var pilot_hook_rule_enforcement=enforce \
 Activate in the admin console after each apply: `apply` only stages the
 change. Add devices to the pilot group in the console or from your MDM.
 
-The platform refuses a move to `enforce` (409) until every active device in
-the scope runs an agent build that can deny. The provider reports it as *fleet
-not ready for hook_rule_enforcement = "enforce"*; the console's Posture tab
-lists the devices holding the scope back.
+`enforce` denies on every device whose agent can deny (1.2.74 or later). On an
+older one the call still runs. The console's Posture tab says how many devices in
+the scope can deny and links to the rest.
 
 ## Sharp edges
 

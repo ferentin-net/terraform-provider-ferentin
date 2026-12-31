@@ -241,11 +241,9 @@ func (r *EndpointSandboxResource) Schema(_ context.Context, _ resource.SchemaReq
 					"`allowed_domains`, plus the derived ones when they are included. The tool runs outside " +
 					"the sandbox, so the device's hook denies the call. With no domains, every fetch is " +
 					"denied. Unset leaves what the platform has (`false` on a new policy); set `false` to " +
-					"turn it off. `true` needs `claude-code` enabled. The platform refuses (409) to start " +
-					"restricting web tools until every active device runs an agent that reads the setting: " +
-					"the first of the two set to `true`, or `claude-code` enabled while one is saved as " +
-					"`true`. With one in force, the other is not checked, and a device on an older agent " +
-					"stays unrestricted.",
+					"turn it off. `true` needs `claude-code` enabled. It is saved whatever agents the devices " +
+					"run: on a device whose agent does not support it, Claude Code's web tools stay " +
+					"unrestricted, and the rest of the sandbox still applies.",
 				Optional: true, Computed: true,
 				PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
 			},

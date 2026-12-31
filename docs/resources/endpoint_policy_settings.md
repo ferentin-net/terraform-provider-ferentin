@@ -7,7 +7,7 @@ description: |-
   What a local MCP server or tool meets when no MCP policy applies to it (server approval, unattributed agents, tool vetting with its risk policy and approval routing) is set on ferentin_mcp_scope_defaults mcp_scope_defaults.md, which writes the same posture row; see that resource for how the two share it.
   Omit device_group_id for the tenant default row (which every device, including ungrouped ones, resolves through). Set it for a per-group override.
   ~> This resource is an upsert, not a create. The platform API has no POST and no GET-by-id; identity is (tenant_id, device_group_id). Consequences:
-  If posture already exists (e.g. configured in the console), terraform apply adopts the existing row rather than failing. managed_by still reports the original creator, so the adoption is visible as drift.terraform destroy on the tenant default row does not delete it and does not change it — the platform refuses to delete a row every device resolves through. Terraform drops it from state and the fleet keeps enforcing the last applied posture, with a warning saying so. This is fail-closed on purpose: resetting to the permissive defaults would silently de-enforce the whole fleet, and removing the resource block or dropping a module reaches the same code path as an explicit destroy. To stand enforcement down, apply the permissive posture first, then destroy. A group override is genuinely deleted, and the group falls back to the tenant default.
+  If posture already exists (e.g. configured in the console), terraform apply adopts the existing row rather than failing. managed_by still reports the original creator, so the adoption is visible as drift.terraform destroy on the tenant default row does not delete it and does not change it — the platform refuses to delete a row every device resolves through. Terraform drops it from state and the fleet keeps enforcing the last applied posture, with a warning saying so. This is fail-closed on purpose: resetting to the permissive defaults would silently de-enforce the whole fleet, and removing the resource block or dropping a module reaches the same code path as an explicit destroy. To stand enforcement down, apply the permissive posture first, then destroy. A group override is genuinely deleted, and the group falls back to the tenant default for every setting, hook_rule_enforcement included: when the tenant's is enforce, a group that only counted starts to deny.
   ~> A group whose MCP scope defaults differ from the tenant's keeps its posture on destroy. The platform refuses a delete that would change the group's ferentin_mcp_scope_defaults by falling back (posture_field_moved). Destroy then warns and drops the resource from state, leaving the row in force. Deleting the device group removes the row with it, so a config that destroys the group too finishes cleanly. To keep the group, set its scope defaults to the tenant's first.
   Import
   Tenant default row:
@@ -30,7 +30,7 @@ Omit `device_group_id` for the **tenant default** row (which every device, inclu
 ~> **This resource is an upsert, not a create.** The platform API has no POST and no GET-by-id; identity is `(tenant_id, device_group_id)`. Consequences:
 
 * If posture already exists (e.g. configured in the console), `terraform apply` **adopts** the existing row rather than failing. `managed_by` still reports the original creator, so the adoption is visible as drift.
-* `terraform destroy` on the **tenant default** row does not delete it and does not change it — the platform refuses to delete a row every device resolves through. Terraform drops it from state and **the fleet keeps enforcing the last applied posture**, with a warning saying so. This is fail-closed on purpose: resetting to the permissive defaults would silently de-enforce the whole fleet, and removing the resource block or dropping a module reaches the same code path as an explicit destroy. To stand enforcement down, apply the permissive posture first, then destroy. A group override *is* genuinely deleted, and the group falls back to the tenant default.
+* `terraform destroy` on the **tenant default** row does not delete it and does not change it — the platform refuses to delete a row every device resolves through. Terraform drops it from state and **the fleet keeps enforcing the last applied posture**, with a warning saying so. This is fail-closed on purpose: resetting to the permissive defaults would silently de-enforce the whole fleet, and removing the resource block or dropping a module reaches the same code path as an explicit destroy. To stand enforcement down, apply the permissive posture first, then destroy. A group override *is* genuinely deleted, and the group falls back to the tenant default for every setting, `hook_rule_enforcement` included: when the tenant's is `enforce`, a group that only counted starts to deny.
 
 ~> **A group whose MCP scope defaults differ from the tenant's keeps its posture on destroy.** The platform refuses a delete that would change the group's `ferentin_mcp_scope_defaults` by falling back (`posture_field_moved`). Destroy then warns and drops the resource from state, leaving the row in force. Deleting the device group removes the row with it, so a config that destroys the group too finishes cleanly. To keep the group, set its scope defaults to the tenant's first.
 
@@ -90,8 +90,7 @@ resource "ferentin_endpoint_policy_settings" "default" {
   credential_protection = "enforce"
 
   # Do not record which sites AI agents ask to open in a browser on people's
-  # devices. The platform's default. The platform refuses `on` (409) until every
-  # active device in the scope runs an agent that reads the setting.
+  # devices. The platform's default. With `on`, devices record from agent 1.6.79.
   browser_destination_recording = "off"
 
   # Record the hosts that local MCP servers connect to. The platform's default.
@@ -131,9 +130,8 @@ resource "ferentin_endpoint_policy_settings" "contractors" {
   unnamed_flow_block_enabled = true
   unnamed_flow_exempt_cidrs  = ["203.0.113.0/24"]
 
-  # Deny tool calls that match an MCP `block` rule. The platform refuses this
-  # (409) until every active device in the group runs an agent that enforces
-  # call-time rules; check hookRuleEnforcementCoverage in the console first.
+  # Deny tool calls that match an MCP `block` rule. A device whose agent cannot
+  # deny (before 1.2.74) lets the call run.
   hook_rule_enforcement = "enforce"
 }
 ```
@@ -162,7 +160,7 @@ Turning it off stops new records from being stored as soon as it is applied, wha
 
 Turning it off stops new sites from being stored as soon as it is applied. Sites already recorded stay until their record expires. Omit to keep the current value.
 
-~> Moving a scope to `on` is refused with 409 until every active device in it reports an agent build that reads this setting: an older build would stop taking policy updates. A scope already on `on` saves normally. An older device that joins the scope later has the same problem, so update it first.
+~> Devices record from agent 1.6.79. `on` is saved whatever agent builds the devices run: an older agent records nothing, and the rest of its policy still applies.
 
 ~> The tenant default does not cover a device group that has its own row. Set it on that group's row too.
 - `credential_protection` (String) Whether devices deny the shell commands that hand an AI agent a raw credential (`gh auth token`, `security find-generic-password -w`, `aws configure export-credentials`, ...):
@@ -190,7 +188,7 @@ This is part of the resource **identity**, not a mutable field: changing it forc
 
 Omit to keep the current value (the platform's default on a new row).
 
-~> Moving a row to `enforce` is refused with 409 until every active device in its scope runs an agent build that enforces call-time rules (see `hookRuleEnforcementCoverage` on the posture fleet status in the console). A row already on `enforce` saves normally.
+~> `enforce` is saved whatever agent builds the devices run. A device whose agent cannot deny (before 1.2.74) lets the call run. The console's Posture tab says how many devices in the scope can deny.
 - `local_mcp_block_enabled` (Boolean) Block every locally spawned (stdio) MCP server in this scope. Absolute: it beats an approved registry entry and a matching `allow` rule. Remote MCP servers are unaffected. Exceptions are made by turning this off for a device group. Omit to keep the current value.
 
 ~> Turning it on requires the fleet on an agent that implements the control: an older agent refuses the posture section and keeps its last-known-good policy.

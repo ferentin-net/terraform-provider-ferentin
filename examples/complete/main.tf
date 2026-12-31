@@ -304,8 +304,8 @@ resource "ferentin_endpoint_policy_settings" "default" {
   unapproved_agent_action    = "report_only"
   default_destination_action = "allow"
 
-  # Call-time MCP blocks (the shell rule above) count but deny nothing. The
-  # platform refuses "enforce" until the fleet runs agents that support it.
+  # Call-time MCP blocks (the shell rule above) count but deny nothing.
+  # "enforce" denies on every device whose agent can.
   hook_rule_enforcement = "shadow"
 
   # Approved MCP client configs on the device are rewritten to point here.

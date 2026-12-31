@@ -32,9 +32,8 @@ variable "pilot_hook_rule_enforcement" {
   description = <<-EOT
     What a matching tool call rule does in the pilot group: shadow or enforce.
 
-    The platform refuses `enforce` (409) until every active device in the
-    group runs an agent build that can deny. Check the posture's fleet status
-    in the admin console first.
+    A device whose agent cannot deny (before 1.2.74) lets the call run under
+    `enforce`. The console's Posture tab says how many devices can deny.
   EOT
   default     = "shadow"
 
